@@ -1,0 +1,5 @@
+@ReservationService_HostAddress = http://localhost:5107
+
+GET {{ReservationService_HostAddress}}/health
+
+###

@@ -1,0 +1,5 @@
+@EventService_HostAddress = http://localhost:5274
+
+GET {{EventService_HostAddress}}/health
+
+###

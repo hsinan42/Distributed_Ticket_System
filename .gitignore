@@ -1,0 +1,5 @@
+.codex/
+AGENTS.md
+.vscode/
+**/bin/
+**/obj/
