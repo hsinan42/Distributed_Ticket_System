@@ -1,0 +1,45 @@
+services:
+  event-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: eventdb
+      POSTGRES_USER: eventapp
+      POSTGRES_PASSWORD: ${EVENT_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - event-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  event-service:
+    build:
+      context: ./backend/EventService
+      target: final
+    environment:
+      ConnectionStrings__EventDb: "Host=event-db;Port=5432;Database=eventdb;Username=eventapp;Password=${EVENT_DB_PASSWORD}"
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      event-db:
+        condition: service_healthy
+
+  event-ef:
+    build:
+      context: ./backend/EventService
+      target: ef-tools
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    environment:
+      ConnectionStrings__EventDb: "Host=event-db;Port=5432;Database=eventdb;Username=eventapp;Password=${EVENT_DB_PASSWORD}"
+    depends_on:
+      event-db:
+        condition: service_healthy
+    profiles: ["tools"]
+
+volumes:
+  event-db-data:

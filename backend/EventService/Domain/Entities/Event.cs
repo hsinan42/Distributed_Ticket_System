@@ -9,6 +9,7 @@ namespace EventService.Domain.Entities
         public string Venue { get; private set; }
         public DateTimeOffset StartDate { get; private set; }
         public EventStatus Status { get; private set; }
+        public ICollection<Ticket> Tickets { get; private set; } = new List<Ticket>();
 
         public Event(string name, string venue, DateTimeOffset startDate)
         {
