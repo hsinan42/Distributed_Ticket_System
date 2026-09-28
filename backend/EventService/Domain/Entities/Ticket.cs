@@ -1,8 +1,8 @@
+
 namespace EventService.Domain.Entities
 {
-    public class Ticket
+    public class Ticket : BaseEntity
     {
-        public Guid Id { get; private set; }
         public Guid EventId { get; private set; }
         public string SeatNumber { get; private set; }
         public decimal Price { get; private set; }
@@ -17,7 +17,6 @@ namespace EventService.Domain.Entities
             if (price <= 0)
                 throw new ArgumentOutOfRangeException(nameof(price), "Price must be positive.");
 
-            Id = Guid.NewGuid();
             EventId = eventId;
             SeatNumber = seatNumber;
             Price = price;

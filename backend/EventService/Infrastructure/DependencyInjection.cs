@@ -1,4 +1,6 @@
+using EventService.Business.Abstractions;
 using EventService.Infrastructure.Persistence;
+using EventService.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace EventService.Infrastructure
@@ -14,6 +16,9 @@ namespace EventService.Infrastructure
 
             services.AddDbContext<EventDbContext>(options =>
                 options.UseNpgsql(connectionString));
+
+            services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
+            services.AddScoped<IEventRepository, EventRepository>();
 
             return services;
         }

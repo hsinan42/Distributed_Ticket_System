@@ -2,9 +2,8 @@ using EventService.Domain.Enums;
 
 namespace EventService.Domain.Entities
 {
-    public class Event
+    public class Event : BaseEntity
     {
-        public Guid Id { get; private set; }
         public string Name { get; private set; }
         public string Venue { get; private set; }
         public DateTimeOffset StartDate { get; private set; }
@@ -16,7 +15,6 @@ namespace EventService.Domain.Entities
             ArgumentException.ThrowIfNullOrWhiteSpace(name);
             ArgumentException.ThrowIfNullOrWhiteSpace(venue);
 
-            Id = Guid.NewGuid();
             Name = name;
             Venue = venue;
             StartDate = startDate;
