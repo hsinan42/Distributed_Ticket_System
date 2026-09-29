@@ -23,26 +23,26 @@ namespace EventService.Business.Concretes
                 Name = createEventDto.Name,
                 Venue = createEventDto.Venue,
                 StartDate = createEventDto.StartDate,
-                Status = createEventDto.Status ?? EventStatus.Draft
+                Status = EventStatus.Draft
             };
 
             await _eventRepository.AddAsync(entity, cancellationToken);
             await _eventRepository.SaveChangesAsync(cancellationToken);
         }
 
-        public async Task UpdateEventAsync(Guid eventId, CreateEventDto updateEventDto, CancellationToken cancellationToken = default)
+        public async Task UpdateEventAsync(UpdateEventDto updateEventDto, CancellationToken cancellationToken = default)
         {
-            var entity = await _eventRepository.GetByIdAsync(eventId, null, cancellationToken);
+            var entity = await _eventRepository.GetByIdAsync(updateEventDto.Id, null, cancellationToken);
 
             if (entity == null)
             {
-                throw NotFoundException.ForEvent(eventId);
+                throw NotFoundException.ForEvent(updateEventDto.Id);
             }
 
             entity.Name = updateEventDto.Name;
             entity.Venue = updateEventDto.Venue;
             entity.StartDate = updateEventDto.StartDate;
-            entity.Status = updateEventDto.Status ?? entity.Status;
+            entity.Status = updateEventDto.Status;
 
             _eventRepository.Update(entity, cancellationToken);
             await _eventRepository.SaveChangesAsync(cancellationToken);

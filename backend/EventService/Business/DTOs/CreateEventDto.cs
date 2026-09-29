@@ -7,6 +7,5 @@ namespace EventService.Business.DTOs
         public string Name { get; set; } = null!;
         public string Venue { get; set; } = null!;
         public DateTimeOffset StartDate { get; set; }
-        public EventStatus? Status { get; set; }
     }
 }

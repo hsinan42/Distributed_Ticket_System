@@ -7,7 +7,7 @@ namespace EventService.Business.Exceptions
     }
 
     // Spesifik NotFoundException
-    public class NotFoundException : BaseException
+    public sealed class NotFoundException : BaseException
     {
         // 1. Dışarıdan özel mesaj geçmek istersen
         public NotFoundException(string message) : base(message) { }
@@ -18,5 +18,14 @@ namespace EventService.Business.Exceptions
 
         public static NotFoundException ForUser(string userId) 
             => new($"'{userId}' kimliğine sahip kullanıcı bulunamadı.");
+    }
+    public sealed class ConflictException : BaseException
+    {
+        public ConflictException(string message) : base(message) { }
+    }
+
+    public sealed class BusinessValidationException : BaseException
+    {
+        public BusinessValidationException(string message) : base(message) { }
     }
 }

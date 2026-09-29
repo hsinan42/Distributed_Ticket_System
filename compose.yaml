@@ -20,6 +20,7 @@ services:
       context: ./backend/EventService
       target: final
     environment:
+      ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__EventDb: "Host=event-db;Port=5432;Database=eventdb;Username=eventapp;Password=${EVENT_DB_PASSWORD}"
     ports:
       - "127.0.0.1:8081:8080"
