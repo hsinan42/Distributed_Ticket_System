@@ -1,4 +1,5 @@
 using EventService.Business.Abstractions;
+using EventService.Business.Concretes;
 using EventService.Infrastructure.Persistence;
 using EventService.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,7 @@ namespace EventService.Infrastructure
 
             services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
             services.AddScoped<IEventRepository, EventRepository>();
+            services.AddScoped<IEventManager, EventManager>();
 
             return services;
         }

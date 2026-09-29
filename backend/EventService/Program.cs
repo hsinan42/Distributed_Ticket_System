@@ -1,3 +1,4 @@
+using EventService.Api.Endpoints;
 using EventService.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,5 +11,6 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.MapHealthChecks("/health");
+app.MapEventEndpoints();
 
 app.Run();
