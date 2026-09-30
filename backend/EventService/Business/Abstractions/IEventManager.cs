@@ -9,6 +9,7 @@ namespace EventService.Business.Abstractions
         Task UpdateEventAsync(UpdateEventDto updateEventDto, CancellationToken cancellationToken = default);
         Task<GetByIdEventDto> GetEventByIdAsync(Guid eventId, CancellationToken cancellationToken = default);
         Task<ICollection<ListEventDto>> GetAllEventsAsync(CancellationToken cancellationToken = default);
+        Task <ICollection<ListTicketDto>> ListTicketsByEvent(Guid eventId, CancellationToken cancellationToken = default);
         Task DeleteEventAsync(Guid eventId, CancellationToken cancellationToken = default);
     }
 }

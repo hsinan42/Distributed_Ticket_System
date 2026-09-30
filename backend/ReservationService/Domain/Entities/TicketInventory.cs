@@ -2,19 +2,9 @@ using ReservationService.Domain.Enums;
 
 namespace ReservationService.Domain.Entities;
 
-public class TicketInventory
+public class TicketInventory : BaseEntity
 {
-    public Guid Id { get; private set; }
-    public TicketAvailabilityStatus Status { get; private set; }
-    public long Version { get; private set; }
+    public TicketAvailabilityStatus Status { get; set; } = TicketAvailabilityStatus.Available;
+    public long Version { get; set; }
 
-    public TicketInventory(Guid ticketId)
-    {
-        if (ticketId == Guid.Empty)
-            throw new ArgumentException("TicketId cannot be empty.", nameof(ticketId));
-
-        Id = ticketId;
-        Status = TicketAvailabilityStatus.Available;
-        Version = 0;
-    }
 }

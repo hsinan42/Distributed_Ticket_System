@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace EventService.Api.Controllers
 {
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/events")]
     public class EventController : ControllerBase
     {
         private readonly IEventManager _eventManager;
@@ -16,32 +16,46 @@ namespace EventService.Api.Controllers
             _eventManager = eventManager;
         }
 
-        [HttpPost]
-        public async Task<IActionResult> CreateEvent([FromBody] CreateEventDto createEventDto)
+        [HttpPost("create")]
+        public async Task<IActionResult> CreateEvent([FromBody] CreateEventDto createEventDto, CancellationToken cancellationToken = default)
         {
-            await _eventManager.CreateEventAsync(createEventDto);
+            await _eventManager.CreateEventAsync(createEventDto, cancellationToken);
+            return StatusCode(201, ApiResult.Success());
+        }
+
+        [HttpPut("update")]
+        public async Task<IActionResult> UpdateEvent([FromBody] UpdateEventDto updateEventDto, CancellationToken cancellationToken = default)
+        {
+            await _eventManager.UpdateEventAsync(updateEventDto, cancellationToken);
             return Ok(ApiResult.Success());
         }
 
-        [HttpPut]
-        public async Task<IActionResult> UpdateEvent([FromBody] UpdateEventDto updateEventDto)
+        [HttpGet("{eventId:guid}")]
+        public async Task<IActionResult> GetEventById(Guid eventId, CancellationToken cancellationToken = default)
         {
-            await _eventManager.UpdateEventAsync(updateEventDto);
-            return Ok(ApiResult.Success());
-        }
-
-        [HttpGet("get/{eventId:guid}")]
-        public async Task<IActionResult> GetEventById(Guid eventId)
-        {
-            var eventDto = await _eventManager.GetEventByIdAsync(eventId);
+            var eventDto = await _eventManager.GetEventByIdAsync(eventId, cancellationToken);
             return Ok(ApiResult<GetByIdEventDto>.Success(eventDto));
         }
 
-        [HttpGet("get-all")]
-        public async Task<IActionResult> GetAllEvents()
+        [HttpGet]
+        public async Task<IActionResult> GetAllEvents(CancellationToken cancellationToken = default)
         {
-            var events = await _eventManager.GetAllEventsAsync();
+            var events = await _eventManager.GetAllEventsAsync(cancellationToken);
             return Ok(ApiResult<ICollection<ListEventDto>>.Success(events));
+        }
+
+        [HttpGet("{eventId:guid}/tickets")]
+        public async Task<IActionResult> ListTicketsByEvent(Guid eventId, CancellationToken cancellationToken = default)
+        {
+            var tickets = await _eventManager.ListTicketsByEvent(eventId, cancellationToken);
+            return Ok(ApiResult<ICollection<ListTicketDto>>.Success(tickets));
+        }
+
+        [HttpDelete("delete/{eventId:guid}")]
+        public async Task<IActionResult> DeleteEvent(Guid eventId, CancellationToken cancellationToken = default)
+        {
+            await _eventManager.DeleteEventAsync(eventId, cancellationToken);
+            return Ok(ApiResult.Success());
         }
     }
 }

@@ -11,6 +11,26 @@ Each service has one application project with `Domain`, `Business`, `Infrastruct
 
 From the repository root, build both services with `dotnet build backend/DistributedTicketSystem.sln`. Each service currently exposes `/health` and has its own Dockerfile. To run them locally, use `dotnet run --project backend/EventService` and `dotnet run --project backend/ReservationService` in separate terminals.
 
+## Yeni servis oluşturma (PowerShell)
+
+Repo kökünde çalıştır:
+
+```powershell
+.\New-Service.ps1 -Name Order
+```
+
+`-Name` yalnızca kök adı alır: `Order` değeriyle `backend/OrderService` projesi, `OrderDbContext` ve varsayılan `ConnectionStrings:OrderDb` bağlantı anahtarı oluşturulur. Script tek bir .NET 10 projesini `backend/DistributedTicketSystem.sln` çözümüne ekler. `Domain`, `Business`, `Infrastructure`, `Api` klasörleri; `BaseEntity`, `IRepository<TEntity>` ve EF Core uygulaması; PostgreSQL ve DI kaydı; hata middleware'i, `/health`, Swagger, Dockerfile ve yerel HTTP profili hazır gelir. Farklı bağlantı anahtarı veya port gerekiyorsa `-ConnectionStringName MyDb -HttpPort 5110` kullan. Port verilmezse mevcut launch profillerindeki portlara bakılarak 5100-5999 aralığından biri seçilir. Aynı isimde klasör varsa script dosyaları değiştirmeden durur.
+
+Bağlantı bilgisini koda yazma. Yerel geliştirme için örneğin .NET user secrets kullan:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:OrderDb" "<PostgreSQL bağlantı adresi>" --project backend/OrderService/OrderService.csproj
+dotnet build backend/OrderService/OrderService.csproj
+dotnet run --project backend/OrderService/OrderService.csproj
+```
+
+Yeni servisin PostgreSQL veritabanını ve gerekiyorsa Compose tanımını ayrıca oluştur. Kendi entity, iş kuralları, API sözleşmeleri ve EF migration'ları servis ihtiyacına göre eklenir. Repository değişiklikleri `SaveChangesAsync` çağrısıyla kaydedilir; `Delete` soft delete uygular. `Query` yalnızca aynı servis içindeki gerekli özel sorgular için kullanılmalıdır.
+
 ## EventService migration işlemleri (PowerShell)
 
 Komutları **repo kökünde** çalıştır. Docker Desktop açık olmalı; `.env` dosyasında `.env.example` içindeki `EVENT_DB_PASSWORD` değeri tanımlı olmalı. İlk kullanımda EF araç imajını oluştur ve veritabanını başlat:

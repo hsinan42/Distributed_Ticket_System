@@ -9,5 +9,7 @@ namespace EventService.Infrastructure.Repositories
         public EventRepository(EventDbContext context) : base(context)
         {
         }
+
+        
     }
 }

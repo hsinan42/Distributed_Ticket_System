@@ -11,7 +11,8 @@ namespace EventService.Business.Concretes
     {
         private readonly IEventRepository _eventRepository;
 
-        public EventManager(IEventRepository eventRepository)
+        public EventManager(
+            IEventRepository eventRepository)
         {
             _eventRepository = eventRepository;
         }
@@ -23,8 +24,19 @@ namespace EventService.Business.Concretes
                 Name = createEventDto.Name,
                 Venue = createEventDto.Venue,
                 StartDate = createEventDto.StartDate,
-                Status = EventStatus.Draft
+                Status = EventStatus.Draft,
             };
+
+            for (int i = 0; i < createEventDto.Ticket.TicketQuantity; i++)
+            {
+                var ticket = new Ticket
+                {
+                    EventId = entity.Id,
+                    SeatNumber = $"Seat-{i + 1}",
+                    Price = createEventDto.Ticket.Price
+                };
+                entity.Tickets.Add(ticket);
+            }
 
             await _eventRepository.AddAsync(entity, cancellationToken);
             await _eventRepository.SaveChangesAsync(cancellationToken);
@@ -81,6 +93,28 @@ namespace EventService.Business.Concretes
                 Status = entity.Status,
                 CreatedAt = entity.CreatedAt,
                 UpdatedAt = entity.UpdatedAt
+            }).ToList();
+        }
+
+        public async Task <ICollection<ListTicketDto>> ListTicketsByEvent(Guid eventId, CancellationToken cancellationToken = default)
+        {
+            var eventEntity = await _eventRepository.GetByIdAsync(eventId, null, cancellationToken);
+
+            if (eventEntity == null)
+            {
+                throw NotFoundException.ForEvent(eventId);
+            }
+            if (eventEntity.Status == EventStatus.Cancelled)
+            {
+                throw new BusinessValidationException($"ID değeri {eventId} olan etkinlik iptal edildiği için bilet listelenemez.");
+            }
+
+            return eventEntity.Tickets.Select(ticket => new ListTicketDto
+            {
+                Id = ticket.Id,
+                EventId = ticket.EventId,
+                SeatNumber = ticket.SeatNumber,
+                Price = ticket.Price,
             }).ToList();
         }
 
