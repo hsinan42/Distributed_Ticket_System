@@ -1,12 +1,10 @@
 namespace ReservationService.Business.Exceptions
 {
-    // Taban Exception Sınıfı
     public abstract class BaseException : Exception
     {
-        protected BaseException(string message) : base(message) { }
+        protected BaseException(string message, Exception? innerException = null) : base(message, innerException) { }
     }
 
-    // Spesifik NotFoundException
     public sealed class NotFoundException : BaseException
     {
         public NotFoundException(string message) : base(message) { }
@@ -19,5 +17,13 @@ namespace ReservationService.Business.Exceptions
     public sealed class BusinessValidationException : BaseException
     {
         public BusinessValidationException(string message) : base(message) { }
+    }
+
+    public sealed class ExternalServiceUnavailableException : BaseException
+    {
+        public ExternalServiceUnavailableException(
+            string message,
+            Exception? innerException = null
+        ) : base(message, innerException) { }
     }
 }

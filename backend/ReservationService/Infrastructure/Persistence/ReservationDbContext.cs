@@ -8,8 +8,11 @@ namespace ReservationService.Infrastructure.Persistence
         public ReservationDbContext(DbContextOptions<ReservationDbContext> options) : base(options)
         {
         }
+            public DbSet<TicketInventory> TicketInventories
+                => Set<TicketInventory>();
 
-        public DbSet<TicketInventory> TicketInventories { get; set; } = null!;
+            public DbSet<Reservation> Reservations
+                => Set<Reservation>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

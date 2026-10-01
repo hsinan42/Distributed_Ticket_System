@@ -1,7 +1,9 @@
 .codex/
 AGENTS.md
+AGENTS.disabled.md
 .vscode/
 **/bin/
 **/obj/
 /.env
+**/__pycache__/
 

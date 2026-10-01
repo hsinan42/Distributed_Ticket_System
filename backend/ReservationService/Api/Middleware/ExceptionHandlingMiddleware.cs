@@ -34,6 +34,9 @@ public sealed class ExceptionHandlingMiddleware
 
                 BusinessValidationException =>
                     (StatusCodes.Status422UnprocessableEntity, "İş kuralı sağlanmadı"),
+                
+                ExternalServiceUnavailableException =>
+                    (StatusCodes.Status503ServiceUnavailable, "Servise ulaşılamadı"),
 
                 _ =>
                     (StatusCodes.Status500InternalServerError, "Sunucu hatası")

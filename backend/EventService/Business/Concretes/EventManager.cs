@@ -98,24 +98,33 @@ namespace EventService.Business.Concretes
 
         public async Task <ICollection<ListTicketDto>> ListTicketsByEvent(Guid eventId, CancellationToken cancellationToken = default)
         {
-            var eventEntity = await _eventRepository.GetByIdAsync(eventId, null, cancellationToken);
+            var eventEntity = await _eventRepository.GetByIdAsync(
+                eventId, null, cancellationToken);
 
-            if (eventEntity == null)
-            {
+            if (eventEntity is null)
                 throw NotFoundException.ForEvent(eventId);
-            }
-            if (eventEntity.Status == EventStatus.Cancelled)
-            {
-                throw new BusinessValidationException($"ID değeri {eventId} olan etkinlik iptal edildiği için bilet listelenemez.");
-            }
 
-            return eventEntity.Tickets.Select(ticket => new ListTicketDto
-            {
-                Id = ticket.Id,
-                EventId = ticket.EventId,
-                SeatNumber = ticket.SeatNumber,
-                Price = ticket.Price,
-            }).ToList();
+            if (eventEntity.Status != EventStatus.Published)
+                throw new BusinessValidationException(
+                    "Only tickets for published events can be listed.");
+
+            return await _eventRepository.ListTicketsAsync(
+                eventId, cancellationToken);
+        }
+
+        public async Task<TicketForReservationDto> GetTicketForReservationAsync(Guid ticketId, CancellationToken cancellationToken = default)
+        {
+            var ticket = await _eventRepository.GetTicketForReservationAsync(
+                ticketId, DateTimeOffset.UtcNow, cancellationToken);
+
+            if (ticket is null)
+                throw new NotFoundException("Ticket or event not found.");
+
+            if (!ticket.CanReserve)
+                throw new BusinessValidationException(
+                    "Event is not published or start time has passed.");
+
+            return ticket;
         }
 
         public async Task DeleteEventAsync(Guid eventId, CancellationToken cancellationToken = default)
@@ -129,5 +138,6 @@ namespace EventService.Business.Concretes
 
             await _eventRepository.DeleteAsync(entity, cancellationToken);
         }
+
     }
 }

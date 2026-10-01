@@ -9,8 +9,8 @@ namespace EventService.Infrastructure.Persistence
         {
         }
 
-        public DbSet<Event> Events { get; set; }
-        public DbSet<Ticket> Tickets { get; set; }
+        public DbSet<Event> Events => Set<Event>();
+        public DbSet<Ticket> Tickets => Set<Ticket>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

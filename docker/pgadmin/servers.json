@@ -1,0 +1,28 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "EventService",
+      "Group": "Distributed Ticket System",
+      "Host": "event-db",
+      "Port": 5432,
+      "MaintenanceDB": "eventdb",
+      "Username": "eventapp",
+      "ConnectionParameters": {
+        "sslmode": "prefer",
+        "connect_timeout": 10
+      }
+    },
+    "2": {
+      "Name": "ReservationService",
+      "Group": "Distributed Ticket System",
+      "Host": "reservation-db",
+      "Port": 5432,
+      "MaintenanceDB": "reservationdb",
+      "Username": "reservationapp",
+      "ConnectionParameters": {
+        "sslmode": "prefer",
+        "connect_timeout": 10
+      }
+    }
+  }
+}

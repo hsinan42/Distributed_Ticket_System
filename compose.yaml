@@ -1,4 +1,15 @@
 services:
+  nginx:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      event-service:
+        condition: service_started
+      reservation-service:
+        condition: service_started
   event-db:
     image: postgres:18
     environment:
@@ -15,6 +26,22 @@ services:
       timeout: 3s
       retries: 10
 
+  pgadmin:
+    image: dpage/pgadmin4:9.18
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?Define PGADMIN_DEFAULT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      event-db:
+        condition: service_healthy
+      reservation-db:
+        condition: service_healthy
+
   event-service:
     build:
       context: ./backend/EventService
@@ -22,8 +49,6 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__EventDb: "Host=event-db;Port=5432;Database=eventdb;Username=eventapp;Password=${EVENT_DB_PASSWORD}"
-    ports:
-      - "127.0.0.1:8081:8080"
     depends_on:
       event-db:
         condition: service_healthy
@@ -42,5 +67,52 @@ services:
         condition: service_healthy
     profiles: ["tools"]
 
+  reservation-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: reservationdb
+      POSTGRES_USER: reservationapp
+      POSTGRES_PASSWORD: ${RESERVATION_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - reservation-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  reservation-service:
+    build:
+      context: ./backend/ReservationService
+      target: final
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__ReservationDb: "Host=reservation-db;Port=5432;Database=reservationdb;Username=reservationapp;Password=${RESERVATION_DB_PASSWORD}"
+      EventService__BaseUrl: "http://event-service:8080/"
+    depends_on:
+      reservation-db:
+        condition: service_healthy
+      event-service:
+        condition: service_started
+
+  reservation-ef:
+    build:
+      context: ./backend/ReservationService
+      target: ef-tools
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    environment:
+      ConnectionStrings__ReservationDb: "Host=reservation-db;Port=5432;Database=reservationdb;Username=reservationapp;Password=${RESERVATION_DB_PASSWORD}"
+      EventService__BaseUrl: "http://event-service:8080/"
+    depends_on:
+      reservation-db:
+        condition: service_healthy
+    profiles: ["tools"]
+
 volumes:
   event-db-data:
+  reservation-db-data:
+  pgadmin-data:

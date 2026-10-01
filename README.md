@@ -11,6 +11,41 @@ Each service has one application project with `Domain`, `Business`, `Infrastruct
 
 From the repository root, build both services with `dotnet build backend/DistributedTicketSystem.sln`. Each service currently exposes `/health` and has its own Dockerfile. To run them locally, use `dotnet run --project backend/EventService` and `dotnet run --project backend/ReservationService` in separate terminals.
 
+## Reservation API testi
+
+Servisler çalışırken `python scripts/test_reservations.py --concurrency 50` komutu kendi test etkinliklerini oluşturur, aynı bilet için eşzamanlı rezervasyon istekleri gönderir ve mevcut iş kurallarını kontrol eder. Python 3.10+ yeterlidir. PostgreSQL kayıtlarını da doğrulamak için `--verify-db` ekle. Yerel servis adresleri, rapor seçenekleri ve kapsam için [test botu rehberine](docs/reservation-test-bot.md) bak.
+
+## PostgreSQL arayüzü (pgAdmin)
+
+Docker Desktop açıkken repo kökündeki `.env` dosyasında `EVENT_DB_PASSWORD`, `RESERVATION_DB_PASSWORD`, `PGADMIN_DEFAULT_EMAIL` ve `PGADMIN_DEFAULT_PASSWORD` değerlerini tanımla. Örnek anahtarlar `.env.example` içinde bulunur. pgAdmin hesabı, PostgreSQL kullanıcılarından ayrı bir web girişidir.
+
+```powershell
+docker compose up -d pgadmin
+```
+
+Bu komut iki PostgreSQL konteynerini de başlatır. [http://localhost:5050](http://localhost:5050) adresini açıp `.env` içindeki `PGADMIN_DEFAULT_EMAIL` ve `PGADMIN_DEFAULT_PASSWORD` ile giriş yap. Soldaki `Servers > Distributed Ticket System` altında iki bağlantı hazır gelir:
+
+| Bağlantı | Docker içindeki adres | Veritabanı | Kullanıcı | Bağlanırken girilecek şifre |
+| --- | --- | --- | --- | --- |
+| EventService | `event-db:5432` | `eventdb` | `eventapp` | `.env` içindeki `EVENT_DB_PASSWORD` |
+| ReservationService | `reservation-db:5432` | `reservationdb` | `reservationapp` | `.env` içindeki `RESERVATION_DB_PASSWORD` |
+
+Bağlantıyı açtıktan sonra `Databases > eventdb / reservationdb > Schemas > public > Tables` yolundan tabloları gör. Tabloya sağ tıklayıp `View/Edit Data > All Rows` ile kayıtları aç. `Query Tool` üzerinden sorgu da çalıştırabilirsin:
+
+```sql
+-- EventService bağlantısında
+SELECT * FROM "Events";
+SELECT * FROM "Tickets";
+
+-- ReservationService bağlantısında
+SELECT * FROM "Reservations";
+SELECT * FROM "TicketInventories";
+```
+
+pgAdmin Docker ağından bağlandığı için adresleri `localhost:5433` veya `localhost:5434` olarak değiştirme. Bu portlar bilgisayardan yapılan bağlantılar içindir. Tablolar görünmüyorsa ilgili servisin migration'larının uygulanmış olduğunu kontrol et.
+
+Sunucu tanımları `docker/pgadmin/servers.json` dosyasından ilk açılışta yüklenir. pgAdmin kullanıcı hesabı ve ayarları `pgadmin-data` volume'unda kalır; `.env` içindeki giriş şifresini sonradan değiştirmek mevcut hesabın şifresini değiştirmez. Mevcut hesabın şifresini pgAdmin arayüzünden değiştir. Kurulum seçenekleri için [pgAdmin konteyner belgesine](https://www.pgadmin.org/docs/pgadmin4/latest/container_deployment.html) bak.
+
 ## Yeni servis oluşturma (PowerShell)
 
 Repo kökünde çalıştır:
