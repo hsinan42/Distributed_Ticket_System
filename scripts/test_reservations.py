@@ -75,6 +75,7 @@ class ReservationTests:
         self.checks = []
         self.fixtures = []
         self.races = []
+        self.skipped_checks = []
 
     def check(self, name, passed, detail):
         self.checks.append({"name": name, "passed": bool(passed), "detail": detail})
@@ -189,19 +190,7 @@ class ReservationTests:
         fixture = self.create_event(f"race-{round_number}")
         self.update_event(fixture, 1)
         ticket_id = self.get_ticket(fixture)
-        contract = self.event_request("GET", f"/internal/tickets/{ticket_id}")
-        compatible = (
-            contract.status == 200 and isinstance(contract.body, dict)
-            and contract.body.get("ticketId") == ticket_id
-            and contract.body.get("eventId") == fixture["id"]
-            and contract.body.get("canReserve") is True
-        )
-        self.check(
-            "EventService response matches ReservationService client",
-            compatible,
-            "Client expects ticketId/eventId/canReserve at JSON root; "
-            f"HTTP {contract.status}, response={contract.body}",
-        )
+        self.verify_ticket_contract(ticket_id, fixture["id"])
         participants = self.args.concurrency
         barrier = threading.Barrier(participants + 1)
         race_started = datetime.now(timezone.utc)
@@ -265,6 +254,30 @@ class ReservationTests:
         elif self.args.verify_db:
             self.check("PostgreSQL state", False, "Cannot match a unique successful response.")
 
+    def verify_ticket_contract(self, ticket_id, event_id):
+        if not self.args.internal_event_url:
+            if "Internal EventService contract" not in self.skipped_checks:
+                self.skipped_checks.append("Internal EventService contract")
+                print("SKIP | Internal EventService contract. Supply --internal-event-url "
+                      "with a directly reachable EventService address to check it.", flush=True)
+            return
+        contract = request(
+            "GET", self.args.internal_event_url + f"/internal/tickets/{ticket_id}",
+            timeout=self.args.timeout,
+        )
+        compatible = (
+            contract.status == 200 and isinstance(contract.body, dict)
+            and contract.body.get("ticketId") == ticket_id
+            and contract.body.get("eventId") == event_id
+            and contract.body.get("canReserve") is True
+        )
+        self.check(
+            "EventService response matches ReservationService client",
+            compatible,
+            "Client expects ticketId/eventId/canReserve at JSON root; "
+            f"HTTP {contract.status}, response={contract.body}",
+        )
+
     def run_business_rules(self):
         unknown_ticket = str(uuid4())
         self.expect("Unknown ticket", self.reserve(unknown_ticket), 404)
@@ -294,11 +307,19 @@ class ReservationTests:
         self.verify_database(ticket_id)
 
     def run(self):
-        for name, url in (("EventService", self.args.event_url),
-                          ("ReservationService", self.args.reservation_url)):
+        print(f"Targets | mode={self.args.mode}; EventService={self.args.event_url}; "
+              f"ReservationService={self.args.reservation_url}", flush=True)
+        for name, url, gateway_path in (
+                ("EventService", self.args.event_url, "/health/events"),
+                ("ReservationService", self.args.reservation_url, "/health/reservations")):
+            path = gateway_path if self.args.mode == "gateway" else "/health"
             self.require_status(f"{name} health", request(
-                "GET", url + "/health", timeout=self.args.timeout), 200)
+                "GET", url + path, timeout=self.args.timeout), 200)
         self.verify_event_api()
+        if self.args.mode == "gateway":
+            response = self.event_request("GET", f"/internal/tickets/{uuid4()}")
+            self.require_status("Gateway must block internal endpoints", response, 403)
+            self.check("Gateway blocks internal endpoints", True, "HTTP 403")
         for round_number in range(1, self.args.rounds + 1):
             self.run_race(round_number)
         self.run_business_rules()
@@ -311,7 +332,8 @@ class ReservationTests:
                 f"EventService API was not found at {url} (HTTP {response.status}). "
                 "Expected a JSON event list. Check --event-url and the container port; "
                 "this address may belong to a different application. "
-                "Docker Compose default: http://localhost:8083; dotnet run: http://localhost:5274."
+                "Docker Compose gateway: http://localhost:8080; "
+                "dotnet run: use --mode direct with the service URLs."
             )
 
 
@@ -329,21 +351,36 @@ def base_url(value):
     return value.rstrip("/")
 
 
-def main():
+def parse_arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--event-url", type=base_url, default="http://localhost:8083")
-    parser.add_argument("--reservation-url", type=base_url, default="http://localhost:8082")
+    parser.add_argument("--mode", choices=("gateway", "direct"), default="gateway",
+                        help="Gateway uses service-specific health routes; direct uses /health.")
+    parser.add_argument("--event-url", type=base_url, help="Event API base URL.")
+    parser.add_argument("--reservation-url", type=base_url, help="Reservation API base URL.")
+    parser.add_argument("--internal-event-url", type=base_url,
+                        help="Optional directly reachable EventService URL for contract checks.")
     parser.add_argument("--concurrency", type=positive_number, default=50)
     parser.add_argument("--rounds", type=positive_number, default=1)
     parser.add_argument("--timeout", type=positive_number, default=15)
     parser.add_argument("--verify-db", action="store_true", help="Read PostgreSQL via Docker Compose psql.")
     parser.add_argument("--docker-command", default="docker", help="Docker executable name or full path.")
     parser.add_argument("--report", type=Path, help="Optional JSON report destination.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.concurrency < 2 or args.concurrency > 500:
         parser.error("--concurrency must be between 2 and 500.")
     if args.rounds > 100:
         parser.error("--rounds must not exceed 100.")
+    args.event_url = args.event_url or (
+        "http://localhost:8080" if args.mode == "gateway" else "http://localhost:5274")
+    args.reservation_url = args.reservation_url or (
+        "http://localhost:8080" if args.mode == "gateway" else "http://localhost:5107")
+    if args.mode == "direct" and not args.internal_event_url:
+        args.internal_event_url = args.event_url
+    return args
+
+
+def main():
+    args = parse_arguments()
     runner = ReservationTests(args)
     setup_error = None
     try:
@@ -365,6 +402,10 @@ def main():
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps({
             "checks": runner.checks, "fixtures": runner.fixtures, "races": runner.races,
+            "skippedChecks": runner.skipped_checks,
+            "targets": {"mode": args.mode, "eventUrl": args.event_url,
+                        "reservationUrl": args.reservation_url,
+                        "internalEventUrl": args.internal_event_url},
             "databaseVerified": args.verify_db and setup_error is None and failures == 0,
             "setupError": setup_error,
         }, ensure_ascii=False, indent=2), encoding="utf-8")

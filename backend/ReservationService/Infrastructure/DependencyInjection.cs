@@ -5,6 +5,8 @@ using ReservationService.Infrastructure.Persistence;
 using ReservationService.Infrastructure.Persistence.Configurations;
 using ReservationService.Infrastructure.ExternalServices;
 using Microsoft.Extensions.Options;
+using ReservationService.Infrastructure.Configuration;
+using ReservationService.Infrastructure.Workers;
 
 namespace ReservationService.Infrastructure
 {
@@ -44,6 +46,19 @@ namespace ReservationService.Infrastructure
                     client.BaseAddress = new Uri(options.BaseUrl);
                     client.Timeout = TimeSpan.FromSeconds(5);
                 });
+
+            services.AddOptions<ReservationExpirationOptions>()
+                .Bind(configuration.GetSection(
+                    ReservationExpirationOptions.SectionName))
+                .Validate(
+                    options => options.PollIntervalSeconds is >= 1 and <= 3600,
+                    "PollIntervalSeconds must be between 1 and 3600.")
+                .Validate(
+                    options => options.BatchSize is >= 1 and <= 1000,
+                    "BatchSize must be between 1 and 1000.")
+                .ValidateOnStart();
+
+            services.AddHostedService<ReservationExpirationWorker>();
 
             return services;
         }

@@ -7,5 +7,10 @@ namespace ReservationService.Business.Abstractions
         Task<bool> TryCreateAsync(
             Reservation reservation,
             CancellationToken cancellationToken = default);
+        
+        Task<int> ExpireDueAsync(
+            DateTimeOffset now,
+            int batchSize,
+            CancellationToken cancellationToken = default);
     }
 }

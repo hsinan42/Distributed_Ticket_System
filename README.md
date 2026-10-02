@@ -13,7 +13,7 @@ From the repository root, build both services with `dotnet build backend/Distrib
 
 ## Reservation API testi
 
-Servisler çalışırken `python scripts/test_reservations.py --concurrency 50` komutu kendi test etkinliklerini oluşturur, aynı bilet için eşzamanlı rezervasyon istekleri gönderir ve mevcut iş kurallarını kontrol eder. Python 3.10+ yeterlidir. PostgreSQL kayıtlarını da doğrulamak için `--verify-db` ekle. Yerel servis adresleri, rapor seçenekleri ve kapsam için [test botu rehberine](docs/reservation-test-bot.md) bak.
+Servisler çalışırken `python scripts/test_reservations.py --concurrency 50` komutu varsayılan olarak Nginx üzerinden (`http://localhost:8080`) kendi test etkinliklerini oluşturur, aynı bilet için eşzamanlı rezervasyon istekleri gönderir ve mevcut iş kurallarını kontrol eder. Python 3.10+ yeterlidir. PostgreSQL kayıtlarını da doğrulamak için `--verify-db` ekle. Yerel `dotnet run` servisleri için `--mode direct` kullan. Adresler, isteğe bağlı dahili sözleşme kontrolü, rapor seçenekleri ve kapsam için [test botu rehberine](docs/reservation-test-bot.md) bak.
 
 ## PostgreSQL arayüzü (pgAdmin)
 

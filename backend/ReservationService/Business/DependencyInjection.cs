@@ -9,6 +9,8 @@ namespace ReservationService.Business
             this IServiceCollection services)
         {
             services.AddScoped<IReservationManager, ReservationManager>();
+            services.AddScoped<IReservationExpirationManager, ReservationExpirationManager>();
+            services.AddSingleton(TimeProvider.System);
 
             return services;
         }

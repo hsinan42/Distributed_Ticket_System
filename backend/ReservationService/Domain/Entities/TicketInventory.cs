@@ -32,4 +32,16 @@ public class TicketInventory : BaseEntity
         return true;
     }
 
+    public bool TryRelease()
+    {
+        if (IsDeleted || Status != TicketAvailabilityStatus.Reserved)
+            return false;
+
+        Status = TicketAvailabilityStatus.Available;
+        Version++;
+        UpdateTimestamp();
+
+        return true;
+    }
+
 }

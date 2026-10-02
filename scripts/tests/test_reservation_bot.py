@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 import sys
 import threading
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -24,10 +23,10 @@ SPEC.loader.exec_module(bot)
 
 class ReservationBotTests(unittest.TestCase):
     def runner(self, mode="correct", verify_db=False):
-        runner = bot.ReservationTests(SimpleNamespace(
-            concurrency=8, timeout=5, verify_db=verify_db, docker_command="docker",
-            event_url="http://localhost:8083", reservation_url="http://localhost:8082", rounds=1,
-        ))
+        arguments = ["--mode", "direct", "--concurrency", "8", "--timeout", "5"]
+        if verify_db:
+            arguments.append("--verify-db")
+        runner = bot.ReservationTests(bot.parse_arguments(arguments))
         ticket_id, event_id = str(uuid4()), str(uuid4())
         fixture = {"id": event_id, "ticketId": ticket_id}
         runner.create_event = lambda _: fixture
@@ -64,8 +63,84 @@ class ReservationBotTests(unittest.TestCase):
         return runner
 
     def run_race(self, runner):
-        with redirect_stdout(io.StringIO()):
+        with redirect_stdout(io.StringIO()), patch.object(
+                bot, "request", side_effect=lambda *args, **kwargs: runner.event_request()):
             runner.run_race(1)
+
+    def test_gateway_defaults_do_not_call_internal_service_directly(self):
+        args = bot.parse_arguments([])
+        self.assertEqual(args.mode, "gateway")
+        self.assertEqual(args.event_url, "http://localhost:8080")
+        self.assertEqual(args.reservation_url, "http://localhost:8080")
+        self.assertIsNone(args.internal_event_url)
+
+    def test_direct_mode_defaults_preserve_local_service_contract_check(self):
+        args = bot.parse_arguments(["--mode", "direct"])
+        self.assertEqual(args.event_url, "http://localhost:5274")
+        self.assertEqual(args.reservation_url, "http://localhost:5107")
+        self.assertEqual(args.internal_event_url, args.event_url)
+
+    def test_gateway_checks_each_service_health_and_blocks_internal_route(self):
+        runner = bot.ReservationTests(bot.parse_arguments([]))
+        with redirect_stdout(io.StringIO()), \
+                patch.object(bot, "request", side_effect=[
+                    bot.Response(200, "Healthy", 0, 0),
+                    bot.Response(200, "Healthy", 0, 0),
+                    bot.Response(200, {"data": []}, 0, 0),
+                    bot.Response(403, None, 0, 0),
+                ]) as request, patch.object(runner, "run_race") as race, \
+                patch.object(runner, "run_business_rules"):
+            runner.run()
+        urls = [call.args[1] for call in request.call_args_list]
+        self.assertEqual(urls[:3], [
+            "http://localhost:8080/health/events",
+            "http://localhost:8080/health/reservations",
+            "http://localhost:8080/api/events",
+        ])
+        self.assertTrue(urls[3].startswith("http://localhost:8080/internal/tickets/"))
+        race.assert_called_once_with(1)
+
+    def test_unhealthy_backend_stops_before_creating_fixtures(self):
+        runner = bot.ReservationTests(bot.parse_arguments([]))
+        with redirect_stdout(io.StringIO()), patch.object(
+                bot, "request", return_value=bot.Response(502, None, 0, 0)), \
+                patch.object(runner, "run_race") as race:
+            with self.assertRaisesRegex(RuntimeError, "EventService health"):
+                runner.run()
+            race.assert_not_called()
+
+    def test_gateway_exposing_internal_route_stops_before_race(self):
+        runner = bot.ReservationTests(bot.parse_arguments([]))
+        with redirect_stdout(io.StringIO()), patch.object(bot, "request", side_effect=[
+                bot.Response(200, "Healthy", 0, 0),
+                bot.Response(200, "Healthy", 0, 0),
+                bot.Response(200, [], 0, 0),
+                bot.Response(404, None, 0, 0),
+        ]), patch.object(runner, "run_race") as race:
+            with self.assertRaisesRegex(RuntimeError, "Gateway must block internal endpoints"):
+                runner.run()
+            race.assert_not_called()
+
+    def test_gateway_race_skips_unreachable_contract_without_failing(self):
+        runner = self.runner()
+        runner.args.mode = "gateway"
+        runner.args.internal_event_url = None
+        self.run_race(runner)
+        self.assertTrue(all(check["passed"] for check in runner.checks))
+        self.assertEqual(runner.skipped_checks, ["Internal EventService contract"])
+        self.assertEqual(runner.races[0]["statuses"], {"201": 1, "409": 7})
+
+    def test_internal_contract_uses_separate_url(self):
+        runner = bot.ReservationTests(bot.parse_arguments([
+            "--internal-event-url", "http://localhost:5274/",
+        ]))
+        ticket_id, event_id = str(uuid4()), str(uuid4())
+        with redirect_stdout(io.StringIO()), patch.object(bot, "request", return_value=bot.Response(
+                200, {"ticketId": ticket_id, "eventId": event_id, "canReserve": True}, 0, 0)) as request:
+            runner.verify_ticket_contract(ticket_id, event_id)
+        request.assert_called_once_with(
+            "GET", f"http://localhost:5274/internal/tickets/{ticket_id}", timeout=15)
+        self.assertTrue(runner.checks[0]["passed"])
 
     def test_correct_race_and_repeat_requests_pass(self):
         runner = self.runner()
