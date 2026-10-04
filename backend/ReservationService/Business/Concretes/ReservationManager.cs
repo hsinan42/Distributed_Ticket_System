@@ -9,11 +9,13 @@ namespace ReservationService.Business.Concretes
     {
         private readonly IEventCatalogClient _eventCatalogClient;
         private readonly IReservationRepository _reservationRepository;
+        private readonly TimeProvider _timeProvider;
 
-        public ReservationManager(IEventCatalogClient eventCatalogClient, IReservationRepository reservationRepository)
+        public ReservationManager(IEventCatalogClient eventCatalogClient, IReservationRepository reservationRepository, TimeProvider timeProvider)
         {
             _eventCatalogClient = eventCatalogClient;
             _reservationRepository = reservationRepository;
+            _timeProvider = timeProvider;
         }
 
         public async Task<ReservationResult> CreateAsync(Guid ticketId, Guid userId, CancellationToken cancellationToken = default)
@@ -33,7 +35,7 @@ namespace ReservationService.Business.Concretes
                 ticket.TicketId,
                 ticket.EventId,
                 userId,
-                DateTimeOffset.UtcNow.AddMinutes(10));
+                _timeProvider.GetUtcNow().AddMinutes(10));
 
             if (!await _reservationRepository.TryCreateAsync(
                     reservation, cancellationToken))

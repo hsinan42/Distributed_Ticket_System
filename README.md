@@ -68,6 +68,26 @@ Yeni servisin PostgreSQL veritabanını ve gerekiyorsa Compose tanımını ayrı
 
 ## EventService migration işlemleri (PowerShell)
 
+### Kısa komutlarla kullanım
+
+Docker Desktop açıkken repo kökündeki `Migrate.ps1` ile iki servisin migration işlemlerini çalıştırabilirsin:
+
+```powershell
+.\Migrate.ps1 Event Add AddEventDescription
+.\Migrate.ps1 Event List
+.\Migrate.ps1 Event Update
+
+.\Migrate.ps1 Reservation Add AddExpirationIndex
+.\Migrate.ps1 Reservation List
+.\Migrate.ps1 Reservation Update
+```
+
+`Add` migration dosyalarını oluşturur; veritabanına uygulamak için üretilen `Up`/`Down` kodunu inceleyip ayrıca `Update` çalıştır. `Update` tüm bekleyen migration'ları uygular. `List` migration durumlarını gösterir. Migration adı harfle başlamalı; yalnızca harf, rakam ve alt çizgi içermelidir.
+
+Script gerekli EF araç imajını Docker build cache kullanarak oluşturur, ilgili veritabanını başlatır ve restore ile EF işlemini aynı konteynerde çalıştırır. `.env` içindeki ilgili veritabanı şifresi tanımlı olmalıdır; mevcut Compose yapılandırması ayrıca `PGADMIN_DEFAULT_PASSWORD` gerektirir. Docker PATH'te değilse `-DockerCommand 'C:\Program Files\Docker\Docker\resources\bin\docker.exe'` kullan. Komutu çalıştırmadan işlem hedefini görmek için `-WhatIf` ekleyebilirsin. Script başka klasörden tam yoluyla çağrıldığında da repo kökünü kullanır.
+
+### Elle çalıştırma
+
 Komutları **repo kökünde** çalıştır. Docker Desktop açık olmalı; `.env` dosyasında `.env.example` içindeki `EVENT_DB_PASSWORD` değeri tanımlı olmalı. İlk kullanımda EF araç imajını oluştur ve veritabanını başlat:
 
 ```powershell
