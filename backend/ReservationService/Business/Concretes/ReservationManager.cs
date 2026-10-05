@@ -2,6 +2,8 @@ using ReservationService.Business.Abstractions;
 using ReservationService.Business.DTOs;
 using ReservationService.Business.Exceptions;
 using ReservationService.Domain.Entities;
+using Microsoft.Extensions.Options;
+using ReservationService.Business.Configurations;
 
 namespace ReservationService.Business.Concretes
 {
@@ -10,12 +12,18 @@ namespace ReservationService.Business.Concretes
         private readonly IEventCatalogClient _eventCatalogClient;
         private readonly IReservationRepository _reservationRepository;
         private readonly TimeProvider _timeProvider;
+        private readonly ReservationOptions _options;
 
-        public ReservationManager(IEventCatalogClient eventCatalogClient, IReservationRepository reservationRepository, TimeProvider timeProvider)
+        public ReservationManager(
+            IEventCatalogClient eventCatalogClient,
+            IReservationRepository reservationRepository,
+            TimeProvider timeProvider,
+            IOptions<ReservationOptions> options)
         {
             _eventCatalogClient = eventCatalogClient;
             _reservationRepository = reservationRepository;
             _timeProvider = timeProvider;
+            _options = options.Value;
         }
 
         public async Task<ReservationResult> CreateAsync(Guid ticketId, Guid userId, CancellationToken cancellationToken = default)
@@ -35,7 +43,8 @@ namespace ReservationService.Business.Concretes
                 ticket.TicketId,
                 ticket.EventId,
                 userId,
-                _timeProvider.GetUtcNow().AddMinutes(10));
+                _timeProvider.GetUtcNow()
+                    .AddSeconds(_options.LifetimeSeconds));
 
             if (!await _reservationRepository.TryCreateAsync(
                     reservation, cancellationToken))
