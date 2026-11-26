@@ -1,7 +1,8 @@
+using Ticketing.Shared.Hosting;
 using EventService.Business.Abstractions;
-using EventService.Business.Concretes;
 using EventService.Infrastructure.Persistence;
 using EventService.Infrastructure.Repositories;
+using EventService.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
 
 namespace EventService.Infrastructure
@@ -16,11 +17,13 @@ namespace EventService.Infrastructure
                 ?? throw new InvalidOperationException("EventDb connection string is missing.");
 
             services.AddDbContext<EventDbContext>(options =>
-                options.UseNpgsql(connectionString));
+                options.UseNpgsql(connectionString).QuietExpectedFailures());
 
             services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
             services.AddScoped<IEventRepository, EventRepository>();
-            services.AddScoped<IEventManager, EventManager>();
+            services.AddScoped<IShowtimeRepository, ShowtimeRepository>();
+
+            services.AddHostedService<CatalogSeeder>();
 
             return services;
         }

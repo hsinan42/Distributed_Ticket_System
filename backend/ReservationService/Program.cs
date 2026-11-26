@@ -1,30 +1,23 @@
-using ReservationService.Api.Middleware;
 using ReservationService.Business;
 using ReservationService.Infrastructure;
+using ReservationService.Infrastructure.Persistence;
+using Ticketing.Shared.Auth;
+using Ticketing.Shared.Hosting;
+
+const string ServiceName = "ReservationService";
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults(ServiceName);
+builder.Services.AddTicketingAuthentication(builder.Configuration);
 builder.Services
     .AddBusiness(builder.Configuration)
     .AddInfrastructure(builder.Configuration);
-builder.Services.AddControllers();
-builder.Services.AddProblemDetails();
-builder.Services.AddHealthChecks();
-builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI(options =>
-    {
-        options.SwaggerEndpoint("v1/swagger.json", "ReservationService v1");
-    });
-}
+app.UseServiceDefaults(ServiceName);
 
-app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.MapHealthChecks("/health");
-app.MapControllers();
+await app.MigrateDatabaseAsync<ReservationDbContext>();
 
 app.Run();

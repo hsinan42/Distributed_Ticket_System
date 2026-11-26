@@ -1,17 +1,17 @@
-<#
+﻿<#
 .SYNOPSIS
-Docker üzerinden Event ve Reservation migration işlemlerini çalıştırır.
+Docker üzerinden servislerin migration işlemlerini çalıştırır.
 .EXAMPLE
 .\Migrate.ps1 Event Add AddEventDescription
 .EXAMPLE
 .\Migrate.ps1 Reservation Update
 .EXAMPLE
-.\Migrate.ps1 Event List
+.\Migrate.ps1 Order List
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet('Event', 'Reservation')]
+    [ValidateSet('Identity', 'Event', 'Reservation', 'Order', 'Payment')]
     [string]$Service,
 
     [Parameter(Mandatory = $true, Position = 1)]
@@ -19,7 +19,8 @@ param(
     [string]$Action,
 
     [Parameter(Position = 2)]
-    [ValidatePattern('^[A-Za-z][A-Za-z0-9_]*$')]
+    # Büyük/küçük harfe duyarlı eşleştirme: Türkçe Windows'ta duyarsız [A-Z] "I" harfini kabul etmez.
+    [ValidatePattern('^[A-Za-z][A-Za-z0-9_]*$', Options = 'None')]
     [string]$Name,
 
     [string]$DockerCommand = 'docker'
@@ -35,8 +36,9 @@ if ($Action -ne 'Add' -and $PSBoundParameters.ContainsKey('Name')) {
     throw 'Migration adı yalnızca Add işleminde kullanılabilir.'
 }
 
-$serviceName = if ($Service -eq 'Event') { 'Event' } else { 'Reservation' }
-$efService = $serviceName.ToLowerInvariant() + '-ef'
+# ValidateSet büyük/küçük harf duyarsızdır; klasör adı için standart yazıma çevir.
+$serviceName = @('Identity', 'Event', 'Reservation', 'Order', 'Payment') | Where-Object { $_ -ieq $Service }
+$database = $serviceName.ToLowerInvariant() + '-db'
 $project = "backend/${serviceName}Service/${serviceName}Service.csproj"
 $context = "${serviceName}DbContext"
 $composePath = Join-Path $PSScriptRoot 'compose.yaml'
@@ -65,19 +67,22 @@ if (-not (Get-Command $DockerCommand -ErrorAction SilentlyContinue)) {
     throw 'Docker CLI bulunamadı. Docker Desktop kurulumunu/PATH ayarını kontrol edin veya -DockerCommand ile tam yolu belirtin.'
 }
 
-Push-Location $PSScriptRoot
-try {
-    # --build eksik imajı oluşturur; sonraki çağrılarda Docker build cache kullanılır.
-    # Compose depends_on üzerinden ilgili veritabanını da başlatır.
-    $dockerArguments = @(
-        'compose', '--file', $composePath, '--profile', 'tools',
-        'run', '--rm', '--build', '--entrypoint', '/bin/sh',
-        $efService, '-c', $shellCommand
-    )
-    & $DockerCommand @dockerArguments
+function Invoke-Docker([string[]]$Arguments) {
+    & $DockerCommand @Arguments
     if ($LASTEXITCODE -ne 0) {
         throw "Migration işlemi başarısız oldu (Docker exit code: $LASTEXITCODE)."
     }
+}
+
+Push-Location $PSScriptRoot
+try {
+    Invoke-Docker @('compose', '--file', $composePath, 'up', '-d', '--wait', $database)
+
+    # --build eksik imajı oluşturur; sonraki çağrılarda Docker build cache kullanılır.
+    Invoke-Docker @(
+        'compose', '--file', $composePath, '--profile', 'tools',
+        'run', '--rm', '--build', '--no-deps', 'ef-tools', '/bin/sh', '-c', $shellCommand
+    )
 
     if ($Action -eq 'Add') {
         Write-Host "Migration oluşturuldu. Up/Down kodunu inceleyip .\Migrate.ps1 $serviceName Update çalıştırın."

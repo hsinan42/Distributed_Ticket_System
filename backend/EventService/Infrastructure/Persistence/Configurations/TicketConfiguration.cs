@@ -21,7 +21,14 @@ namespace EventService.Infrastructure.Persistence.Configurations
                 .IsUnique();
 
             builder.Property(t => t.Price)
-                .HasPrecision(18, 2);        
+                .HasPrecision(18, 2);
+
+            builder.Property(t => t.RowLabel)
+                .IsRequired()
+                .HasMaxLength(5);
+
+            builder.Property(t => t.SeatType)
+                .HasConversion<int>();
         }
     }
 }

@@ -2,46 +2,42 @@ using System.Net;
 using System.Text.Json;
 using ReservationService.Business.Abstractions;
 using ReservationService.Business.DTOs;
-using ReservationService.Business.Exceptions;
+using Ticketing.Shared.Errors;
 
 namespace ReservationService.Infrastructure.ExternalServices
 {
     public sealed class EventCatalogHttpClient(HttpClient httpClient) : IEventCatalogClient
     {
-        public async Task<TicketSnapshot> GetTicketAsync(
-            Guid ticketId,
+        public async Task<IReadOnlyList<TicketSnapshot>> GetTicketsAsync(
+            IReadOnlyCollection<Guid> ticketIds,
             CancellationToken cancellationToken = default)
         {
             try
             {
-                using var response = await httpClient.GetAsync(
-                    $"internal/tickets/{ticketId}", cancellationToken);
+                using var response = await httpClient.PostAsJsonAsync(
+                    "internal/tickets/lookup", new { ticketIds }, cancellationToken);
 
                 if (response.StatusCode == HttpStatusCode.NotFound)
-                    throw new NotFoundException(
-                        "Ticket or event not found.");
-
-                if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
-                    throw new BusinessValidationException(
-                        "Event is not available for reservation.");
+                    throw new NotFoundException("Koltuk veya etkinlik bulunamadı.");
 
                 if (!response.IsSuccessStatusCode)
                     throw new ExternalServiceUnavailableException(
-                        "EventService request failed.");
+                        "Katalog servisi isteği yanıtlayamadı.");
 
-                var ticket = await response.Content
-                    .ReadFromJsonAsync<TicketSnapshot>(
+                var tickets = await response.Content
+                    .ReadFromJsonAsync<List<TicketSnapshot>>(
                         cancellationToken: cancellationToken);
 
-                if (ticket is null
-                    || ticket.TicketId != ticketId
-                    || ticket.EventId == Guid.Empty)
+                // Never trust a response that does not answer exactly what was asked.
+                if (tickets is null
+                    || tickets.Count != ticketIds.Count
+                    || tickets.Any(x => !ticketIds.Contains(x.TicketId) || x.EventId == Guid.Empty))
                 {
                     throw new ExternalServiceUnavailableException(
-                        "EventService returned an invalid response.");
+                        "Katalog servisi geçersiz bir yanıt döndürdü.");
                 }
 
-                return ticket;
+                return tickets;
             }
             catch (Exception exception) when (
                 exception is HttpRequestException or JsonException
@@ -49,7 +45,7 @@ namespace ReservationService.Infrastructure.ExternalServices
                     && !cancellationToken.IsCancellationRequested))
             {
                 throw new ExternalServiceUnavailableException(
-                    "EventService is not available.", exception);
+                    "Katalog servisine ulaşılamıyor.", exception);
             }
         }
     }

@@ -3,3 +3,7 @@
 GET {{EventService_HostAddress}}/health
 
 ###
+GET {{EventService_HostAddress}}/api/movies
+
+###
+GET {{EventService_HostAddress}}/api/showtimes

@@ -9,8 +9,8 @@ namespace EventService.Business.Abstractions
             Guid eventId,
             CancellationToken cancellationToken = default);
 
-        Task<TicketForReservationDto?> GetTicketForReservationAsync(
-            Guid ticketId,
+        Task<IReadOnlyList<TicketDetailsDto>> GetTicketDetailsAsync(
+            IReadOnlyCollection<Guid> ticketIds,
             DateTimeOffset now,
             CancellationToken cancellationToken = default);
     }

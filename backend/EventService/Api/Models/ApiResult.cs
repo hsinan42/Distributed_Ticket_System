@@ -1,5 +1,6 @@
 namespace EventService.Api.Models
 {
+    /// <summary>Response envelope of the catalog API: { isSuccess, message, data }.</summary>
     public class ApiResult
     {
         public bool IsSuccess { get; init; }
@@ -7,11 +8,8 @@ namespace EventService.Api.Models
 
         public static ApiResult Success(string? message = null)
             => new() { IsSuccess = true, Message = message };
-
-        public static ApiResult Failure(string message)
-            => new() { IsSuccess = false, Message = message };
     }
-    
+
     public class ApiResult<T>
     {
         public bool IsSuccess { get; init; }
@@ -25,12 +23,7 @@ namespace EventService.Api.Models
                 Message = message,
                 Data = data
             };
-        
-        public static ApiResult<T> Failure(string message)
-            => new()
-            {
-                IsSuccess = false,
-                Message = message,
-            };
     }
+
+    public sealed record CreatedDto(Guid Id);
 }

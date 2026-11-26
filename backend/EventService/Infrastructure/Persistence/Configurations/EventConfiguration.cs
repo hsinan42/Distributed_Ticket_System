@@ -12,6 +12,15 @@ namespace EventService.Infrastructure.Persistence.Configurations
             builder.Property(e => e.Name).IsRequired().HasMaxLength(200);
             builder.Property(e => e.Venue).IsRequired().HasMaxLength(200);
             builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
+            builder.HasOne(e => e.Movie)
+                .WithMany()
+                .HasForeignKey(e => e.MovieId)
+                .OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(e => e.Hall)
+                .WithMany()
+                .HasForeignKey(e => e.HallId)
+                .OnDelete(DeleteBehavior.Restrict);
+            builder.HasIndex(e => e.StartDate);
         }
 
     }

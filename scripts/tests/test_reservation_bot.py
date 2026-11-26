@@ -2,11 +2,13 @@
 
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
+import base64
 import importlib.util
 import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -20,26 +22,32 @@ bot = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = bot
 SPEC.loader.exec_module(bot)
 
+ENV = {"JWT_SIGNING_KEY": "k" * 64, "ADMIN_PASSWORD": "unit-test-only"}
+
+
+def claims_of(token):
+    payload = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+def arguments(*extra):
+    with patch.dict(bot.os.environ, ENV):
+        return bot.parse_arguments(["--env-file", "does-not-exist", *extra])
+
 
 class ReservationBotTests(unittest.TestCase):
     def runner(self, mode="correct", verify_db=False):
-        arguments = ["--mode", "direct", "--concurrency", "8", "--timeout", "5"]
+        extra = ["--concurrency", "8", "--timeout", "5"]
         if verify_db:
-            arguments.append("--verify-db")
-        runner = bot.ReservationTests(bot.parse_arguments(arguments))
+            extra.append("--verify-db")
+        runner = bot.ReservationTests(arguments(*extra))
         ticket_id, event_id = str(uuid4()), str(uuid4())
-        fixture = {"id": event_id, "ticketId": ticket_id}
-        runner.create_event = lambda _: fixture
-        runner.update_event = lambda *args: None
-        runner.get_ticket = lambda _: ticket_id
-        runner.event_request = lambda *args: bot.Response(200, {
-            "ticketId": ticket_id, "eventId": event_id, "canReserve": True,
-        }, 0, 0)
+        runner.published_event = lambda *args, **kwargs: ({"id": event_id}, [ticket_id])
         entered = threading.Barrier(8)
         lock = threading.Lock()
         calls = 0
 
-        def reserve(ticket, user=None):
+        def reserve(ticket_ids, token=None):
             nonlocal calls
             if threading.current_thread() is not threading.main_thread():
                 entered.wait(timeout=5)
@@ -50,12 +58,14 @@ class ReservationBotTests(unittest.TestCase):
                 return bot.Response(503, {"detail": "EventService unavailable"}, 1, call)
             if mode == "oversell" or call == 1:
                 body = {
-                    "id": str(uuid4()), "ticketId": ticket, "userId": user,
+                    "holdId": str(uuid4()), "eventId": event_id,
+                    "userId": claims_of(token or runner.customer())["sub"],
                     "expiresAt": bot.utc_text(datetime.now(timezone.utc) + timedelta(minutes=10)),
                     "status": "Pending",
+                    "items": [{"reservationId": str(uuid4()), "ticketId": ticket_ids[0]}],
                 }
                 if mode == "bad-payload":
-                    body.pop("id")
+                    body.pop("holdId")
                 return bot.Response(201, body, 1, call)
             return bot.Response(409, {"detail": "Already reserved"}, 1, call)
 
@@ -63,168 +73,73 @@ class ReservationBotTests(unittest.TestCase):
         return runner
 
     def run_race(self, runner):
-        with redirect_stdout(io.StringIO()), patch.object(
-                bot, "request", side_effect=lambda *args, **kwargs: runner.event_request()):
-            runner.run_race(1)
-
-    def test_gateway_defaults_do_not_call_internal_service_directly(self):
-        args = bot.parse_arguments([])
-        self.assertEqual(args.mode, "gateway")
-        self.assertEqual(args.event_url, "http://localhost:8080")
-        self.assertEqual(args.reservation_url, "http://localhost:8080")
-        self.assertIsNone(args.internal_event_url)
-
-    def test_direct_mode_defaults_preserve_local_service_contract_check(self):
-        args = bot.parse_arguments(["--mode", "direct"])
-        self.assertEqual(args.event_url, "http://localhost:5274")
-        self.assertEqual(args.reservation_url, "http://localhost:5107")
-        self.assertEqual(args.internal_event_url, args.event_url)
-
-    def test_gateway_checks_each_service_health_and_blocks_internal_route(self):
-        runner = bot.ReservationTests(bot.parse_arguments([]))
-        with redirect_stdout(io.StringIO()), \
-                patch.object(bot, "request", side_effect=[
-                    bot.Response(200, "Healthy", 0, 0),
-                    bot.Response(200, "Healthy", 0, 0),
-                    bot.Response(200, {"data": []}, 0, 0),
-                    bot.Response(403, None, 0, 0),
-                ]) as request, patch.object(runner, "run_race") as race, \
-                patch.object(runner, "run_business_rules"):
-            runner.run()
-        urls = [call.args[1] for call in request.call_args_list]
-        self.assertEqual(urls[:3], [
-            "http://localhost:8080/health/events",
-            "http://localhost:8080/health/reservations",
-            "http://localhost:8080/api/events",
-        ])
-        self.assertTrue(urls[3].startswith("http://localhost:8080/internal/tickets/"))
-        race.assert_called_once_with(1)
-
-    def test_unhealthy_backend_stops_before_creating_fixtures(self):
-        runner = bot.ReservationTests(bot.parse_arguments([]))
-        with redirect_stdout(io.StringIO()), patch.object(
-                bot, "request", return_value=bot.Response(502, None, 0, 0)), \
-                patch.object(runner, "run_race") as race:
-            with self.assertRaisesRegex(RuntimeError, "EventService health"):
-                runner.run()
-            race.assert_not_called()
-
-    def test_gateway_exposing_internal_route_stops_before_race(self):
-        runner = bot.ReservationTests(bot.parse_arguments([]))
-        with redirect_stdout(io.StringIO()), patch.object(bot, "request", side_effect=[
-                bot.Response(200, "Healthy", 0, 0),
-                bot.Response(200, "Healthy", 0, 0),
-                bot.Response(200, [], 0, 0),
-                bot.Response(404, None, 0, 0),
-        ]), patch.object(runner, "run_race") as race:
-            with self.assertRaisesRegex(RuntimeError, "Gateway must block internal endpoints"):
-                runner.run()
-            race.assert_not_called()
-
-    def test_gateway_race_skips_unreachable_contract_without_failing(self):
-        runner = self.runner()
-        runner.args.mode = "gateway"
-        runner.args.internal_event_url = None
-        self.run_race(runner)
-        self.assertTrue(all(check["passed"] for check in runner.checks))
-        self.assertEqual(runner.skipped_checks, ["Internal EventService contract"])
-        self.assertEqual(runner.races[0]["statuses"], {"201": 1, "409": 7})
-
-    def test_internal_contract_uses_separate_url(self):
-        runner = bot.ReservationTests(bot.parse_arguments([
-            "--internal-event-url", "http://localhost:5274/",
-        ]))
-        ticket_id, event_id = str(uuid4()), str(uuid4())
-        with redirect_stdout(io.StringIO()), patch.object(bot, "request", return_value=bot.Response(
-                200, {"ticketId": ticket_id, "eventId": event_id, "canReserve": True}, 0, 0)) as request:
-            runner.verify_ticket_contract(ticket_id, event_id)
-        request.assert_called_once_with(
-            "GET", f"http://localhost:5274/internal/tickets/{ticket_id}", timeout=15)
-        self.assertTrue(runner.checks[0]["passed"])
-
-    def test_correct_race_and_repeat_requests_pass(self):
-        runner = self.runner()
-        self.run_race(runner)
-        self.assertTrue(all(check["passed"] for check in runner.checks))
-        self.assertEqual(runner.races[0]["statuses"], {"201": 1, "409": 7})
-
-    def test_multiple_winners_fail(self):
-        runner = self.runner("oversell")
-        self.run_race(runner)
-        self.assertFalse(next(check for check in runner.checks if check["name"].startswith("Race"))["passed"])
-
-    def test_dependency_failure_does_not_pass_as_conflict(self):
-        runner = self.runner("unavailable")
-        self.run_race(runner)
-        self.assertEqual(runner.races[0]["statuses"], {"503": 8})
-        self.assertTrue(any(not check["passed"] for check in runner.checks))
-
-    def test_invalid_success_payload_fails_without_crashing(self):
-        runner = self.runner("bad-payload")
-        self.run_race(runner)
-        check = next(check for check in runner.checks if "payload" in check["name"])
-        self.assertFalse(check["passed"])
-
-    def test_wrapped_catalog_response_fails_contract_check(self):
-        runner = self.runner()
-        original = runner.event_request
-        runner.event_request = lambda *args: bot.Response(200, {"data": original().body}, 0, 0)
-        self.run_race(runner)
-        self.assertFalse(runner.checks[0]["passed"])
-
-    def test_missing_event_id_fails_contract_check(self):
-        runner = self.runner()
-        original = runner.event_request
-        runner.event_request = lambda *args: bot.Response(200, {
-            **original().body, "eventId": None,
-        }, 0, 0)
-        self.run_race(runner)
-        self.assertFalse(runner.checks[0]["passed"])
-
-    def test_database_duplicate_rows_fail(self):
-        runner = self.runner(verify_db=True)
-        winner = {"id": str(uuid4()), "userId": str(uuid4())}
-        row = {**winner, "status": 0}
-        runner.database_state = lambda _: {
-            "reservations": [row, row], "inventories": [{"status": 1, "version": 1}],
-        }
         with redirect_stdout(io.StringIO()):
-            runner.verify_database(str(uuid4()), winner)
-        self.assertFalse(runner.checks[-1]["passed"])
+            runner.run_race(1)
+        return runner.checks
 
-    def test_http_business_error_body_is_retained(self):
-        body = json.dumps({"detail": "Already reserved"}).encode()
-        error = HTTPError("http://localhost", 409, "Conflict", {}, io.BytesIO(body))
-        with patch.object(bot, "build_opener") as opener:
-            opener.return_value.open.side_effect = error
-            response = bot.request("POST", "http://localhost", {})
-        self.assertEqual(response.status, 409)
-        self.assertEqual(response.body["detail"], "Already reserved")
+    def test_correct_race_passes(self):
+        checks = self.run_race(self.runner())
 
-    def test_transport_timeout_is_not_an_http_success(self):
-        with patch.object(bot, "build_opener") as opener:
-            opener.return_value.open.side_effect = TimeoutError("Timed out")
-            response = bot.request("POST", "http://localhost", {})
-        self.assertIsNone(response.status)
-        self.assertIn("Timed out", response.body)
+        self.assertTrue(checks)
+        self.assertTrue(all(check["passed"] for check in checks), checks)
 
-    def test_html_app_with_healthy_status_stops_before_race(self):
-        runner = self.runner()
-        runner.event_request = lambda *args: bot.Response(200, "<!DOCTYPE html><html>Expo</html>", 0, 0)
-        with patch.object(bot, "request", return_value=bot.Response(200, "Healthy", 0, 0)), \
-                patch.object(runner, "run_race") as race:
-            with self.assertRaisesRegex(RuntimeError, "Check --event-url"):
-                runner.run()
-            race.assert_not_called()
+    def test_oversell_is_reported(self):
+        checks = self.run_race(self.runner("oversell"))
 
-    def test_missing_event_api_stops_before_race(self):
-        runner = self.runner()
-        runner.event_request = lambda *args: bot.Response(404, None, 0, 0)
-        with patch.object(bot, "request", return_value=bot.Response(200, "Healthy", 0, 0)), \
-                patch.object(runner, "run_race") as race:
-            with self.assertRaisesRegex(RuntimeError, "HTTP 404"):
-                runner.run()
-            race.assert_not_called()
+        self.assertFalse(checks[0]["passed"])
+
+    def test_unavailable_service_is_not_a_pass(self):
+        checks = self.run_race(self.runner("unavailable"))
+
+        self.assertFalse(checks[0]["passed"])
+
+    def test_incomplete_success_payload_fails(self):
+        checks = self.run_race(self.runner("bad-payload"))
+
+        payload = [c for c in checks if c["name"] == "Winning hold payload and lifetime"]
+        self.assertEqual([False], [c["passed"] for c in payload])
+
+    def test_database_mismatch_is_reported(self):
+        runner = self.runner(verify_db=True)
+        runner.database_state = lambda _: {"reservations": [], "inventories": []}
+
+        checks = self.run_race(runner)
+
+        database = [c for c in checks if c["name"] == "PostgreSQL state"]
+        self.assertEqual([False], [c["passed"] for c in database])
+
+    def test_each_contender_is_a_different_user(self):
+        users = {claims_of(bot.mint_token("k" * 64))["sub"] for _ in range(20)}
+
+        self.assertEqual(20, len(users))
+
+    def test_http_errors_keep_status_and_body(self):
+        error = HTTPError("http://x", 409, "Conflict", {}, io.BytesIO(b'{"detail":"taken"}'))
+        with patch.object(bot, "open_url", side_effect=error):
+            response = bot.request("GET", "http://x")
+
+        self.assertEqual((409, {"detail": "taken"}), (response.status, response.body))
+
+    def test_connection_failure_has_no_status(self):
+        with patch.object(bot, "open_url", side_effect=OSError("refused")):
+            self.assertIsNone(bot.request("GET", "http://x").status)
+
+
+class ArgumentTests(unittest.TestCase):
+    def test_gateway_port_comes_from_the_env_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env_file = Path(folder) / ".env"
+            env_file.write_text("# comment\nGATEWAY_PORT=8123\n", encoding="utf-8")
+            clean = {k: v for k, v in bot.os.environ.items() if k != "GATEWAY_PORT"}
+            with patch.dict(bot.os.environ, {**clean, **ENV}, clear=True):
+                args = bot.parse_arguments(["--env-file", str(env_file)])
+
+        self.assertEqual("http://localhost:8123", args.url)
+
+    def test_missing_secrets_stop_the_run(self):
+        with patch.dict(bot.os.environ, {}, clear=True), redirect_stdout(io.StringIO()), \
+                patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            bot.parse_arguments(["--env-file", "does-not-exist"])
 
 
 if __name__ == "__main__":

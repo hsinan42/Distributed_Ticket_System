@@ -1,15 +1,12 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using ReservationService.Business.DTOs;
 
 namespace ReservationService.Business.Abstractions
 {
     public interface IEventCatalogClient
     {
-        Task<TicketSnapshot> GetTicketAsync(
-            Guid ticketId,
+        /// <summary>One snapshot per requested ticket; throws when any ticket is unknown.</summary>
+        Task<IReadOnlyList<TicketSnapshot>> GetTicketsAsync(
+            IReadOnlyCollection<Guid> ticketIds,
             CancellationToken cancellationToken = default);
     }
 }

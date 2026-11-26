@@ -12,11 +12,6 @@ namespace EventService.Domain.Entities
             IsDeleted = true;
         }
 
-        public void CreateTimestamp()
-        {
-            CreatedAt = DateTimeOffset.UtcNow;
-        }
-
         public void UpdateTimestamp()
         {
             UpdatedAt = DateTimeOffset.UtcNow;

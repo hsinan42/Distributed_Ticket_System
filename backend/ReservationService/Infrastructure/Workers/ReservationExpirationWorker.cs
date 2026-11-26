@@ -4,70 +4,49 @@ using ReservationService.Infrastructure.Configuration;
 
 namespace ReservationService.Infrastructure.Workers
 {
-    public sealed class ReservationExpirationWorker : BackgroundService
+    public sealed class ReservationExpirationWorker(
+        IServiceScopeFactory scopeFactory,
+        IOptions<ReservationExpirationOptions> options,
+        ILogger<ReservationExpirationWorker> logger) : BackgroundService
     {
-        private readonly IServiceScopeFactory _scopeFactory;
-        private readonly IOptions<ReservationExpirationOptions> _options;
-        private readonly ILogger<ReservationExpirationWorker> _logger;
-
-        public ReservationExpirationWorker(
-            IServiceScopeFactory scopeFactory,
-            IOptions<ReservationExpirationOptions> options,
-            ILogger<ReservationExpirationWorker> logger)
-        {
-            _scopeFactory = scopeFactory;
-            _options = options;
-            _logger = logger;
-        }
-
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             using var timer = new PeriodicTimer(
-            TimeSpan.FromSeconds(_options.Value.PollIntervalSeconds));
+                TimeSpan.FromSeconds(options.Value.PollIntervalSeconds));
 
-        try
-        {
-            do
+            try
             {
-                try
+                do
                 {
-                    await using var scope =
-                        _scopeFactory.CreateAsyncScope();
-
-                    var service = scope.ServiceProvider
-                        .GetRequiredService<IReservationExpirationManager>();
-
-                    var expired = await service.ExpireDueAsync(
-                        _options.Value.BatchSize,
-                        stoppingToken);
-
-                    if (expired > 0)
-                    {
-                        _logger.LogInformation(
-                            "Expired {ReservationCount} reservations.",
-                            expired);
-                    }
+                    await SweepAsync(stoppingToken);
                 }
-                catch (OperationCanceledException)
-                    when (stoppingToken.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (Exception exception)
-                {
-                    _logger.LogError(
-                        exception,
-                        "Reservation expiration failed; " +
-                        "retrying on next poll.");
-                }
+                while (await timer.WaitForNextTickAsync(stoppingToken));
             }
-            while (await timer.WaitForNextTickAsync(stoppingToken));
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // Normal host shutdown.
+            }
         }
-        catch (OperationCanceledException)
-            when (stoppingToken.IsCancellationRequested)
+
+        private async Task SweepAsync(CancellationToken stoppingToken)
         {
-            // Normal host shutdown.
-        }
+            try
+            {
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var manager = scope.ServiceProvider
+                    .GetRequiredService<IReservationExpirationManager>();
+
+                var expired = await manager.ExpireDueAsync(options.Value.BatchSize, stoppingToken);
+
+                if (expired > 0)
+                    logger.LogInformation("Expired {ReservationCount} reservations.", expired);
+            }
+            // Cancellation during shutdown is left to the caller; every other failure is logged.
+            catch (Exception exception) when (
+                exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "Reservation expiration failed; retrying on next poll.");
+            }
         }
     }
 }

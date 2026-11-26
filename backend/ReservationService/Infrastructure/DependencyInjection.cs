@@ -1,12 +1,15 @@
-using ReservationService.Business.Abstractions;
-using ReservationService.Infrastructure.Repositories;
+using Ticketing.Shared.Hosting;
 using Microsoft.EntityFrameworkCore;
-using ReservationService.Infrastructure.Persistence;
-using ReservationService.Infrastructure.Persistence.Configurations;
-using ReservationService.Infrastructure.ExternalServices;
 using Microsoft.Extensions.Options;
+using ReservationService.Business.Abstractions;
 using ReservationService.Infrastructure.Configuration;
+using ReservationService.Infrastructure.ExternalServices;
+using ReservationService.Infrastructure.Persistence;
+using ReservationService.Infrastructure.Realtime;
+using ReservationService.Infrastructure.Repositories;
 using ReservationService.Infrastructure.Workers;
+using StackExchange.Redis;
+using Ticketing.Shared.Messaging;
 
 namespace ReservationService.Infrastructure
 {
@@ -20,9 +23,8 @@ namespace ReservationService.Infrastructure
                 ?? throw new InvalidOperationException("ReservationDb connection string is missing.");
 
             services.AddDbContext<ReservationDbContext>(options =>
-                options.UseNpgsql(connectionString));
+                options.UseNpgsql(connectionString).QuietExpectedFailures());
 
-            services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
             services.AddScoped<IReservationRepository, ReservationRepository>();
 
             services.AddOptions<EventServiceOptions>()
@@ -59,8 +61,49 @@ namespace ReservationService.Infrastructure
                 .ValidateOnStart();
 
             services.AddHostedService<ReservationExpirationWorker>();
+            services.AddSeatRealtime(configuration);
+            services.AddMessaging<ReservationDbContext>(
+                configuration,
+                Topology.Queues.Reservation,
+                subscriptions =>
+                {
+                    subscriptions.Add<OrderCreated>();
+                    subscriptions.Add<PaymentSucceeded>();
+                    subscriptions.Add<PaymentFailed>();
+                });
 
             return services;
+        }
+
+        private static void AddSeatRealtime(
+            this IServiceCollection services,
+            IConfiguration configuration)
+        {
+            services.AddSingleton<SeatChangeHub>();
+            services.AddSingleton<ISeatChangeFeed>(provider => provider.GetRequiredService<SeatChangeHub>());
+
+            var redisAddress = configuration["Redis:ConnectionString"];
+
+            if (string.IsNullOrWhiteSpace(redisAddress))
+            {
+                services.AddSingleton<ISeatGate, OpenSeatGate>();
+                services.AddSingleton<ISeatNotifier, LocalSeatNotifier>();
+                return;
+            }
+
+            services.AddSingleton<IConnectionMultiplexer>(_ =>
+            {
+                var options = ConfigurationOptions.Parse(redisAddress);
+                options.AbortOnConnectFail = false;
+                options.ConnectTimeout = 2000;
+                options.AsyncTimeout = 1000;
+                // Fail fast while disconnected instead of queueing commands.
+                options.BacklogPolicy = BacklogPolicy.FailFast;
+                return ConnectionMultiplexer.Connect(options);
+            });
+            services.AddSingleton<ISeatGate, RedisSeatGate>();
+            services.AddSingleton<ISeatNotifier, RedisSeatNotifier>();
+            services.AddHostedService<RedisSeatSubscriber>();
         }
     }
 }

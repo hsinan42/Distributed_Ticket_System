@@ -1,8 +1,10 @@
 using EventService.Business.Abstractions;
+using EventService.Business.DTOs;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EventService.Api.Controllers
 {
+    /// <summary>Service-to-service endpoints. The gateway blocks every /internal/ path.</summary>
     [ApiController]
     [Route("internal/tickets")]
     public sealed class InternalTicketController : ControllerBase
@@ -14,16 +16,15 @@ namespace EventService.Api.Controllers
             _eventManager = eventManager;
         }
 
-        [HttpGet("{ticketId:guid}")]
-        public async Task<IActionResult> Get(
-            Guid ticketId,
+        [HttpPost("lookup")]
+        public async Task<IActionResult> Lookup(
+            TicketLookupDto request,
             CancellationToken cancellationToken)
         {
-            var ticket = await _eventManager.GetTicketForReservationAsync(
-                ticketId, cancellationToken);
+            var tickets = await _eventManager.LookupTicketsAsync(
+                request.TicketIds, cancellationToken);
 
-            return Ok(ticket);
+            return Ok(tickets);
         }
-        
     }
 }

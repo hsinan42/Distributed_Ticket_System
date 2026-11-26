@@ -1,9 +1,8 @@
-
 using EventService.Business.Abstractions;
 using EventService.Business.DTOs;
-using EventService.Business.Exceptions;
 using EventService.Domain.Entities;
 using EventService.Domain.Enums;
+using Ticketing.Shared.Errors;
 
 namespace EventService.Business.Concretes
 {
@@ -17,13 +16,13 @@ namespace EventService.Business.Concretes
             _eventRepository = eventRepository;
         }
 
-        public async Task CreateEventAsync(CreateEventDto createEventDto, CancellationToken cancellationToken = default)
+        public async Task<Guid> CreateEventAsync(CreateEventDto createEventDto, CancellationToken cancellationToken = default)
         {
             var entity = new Event
             {
                 Name = createEventDto.Name,
                 Venue = createEventDto.Venue,
-                StartDate = createEventDto.StartDate,
+                StartDate = createEventDto.StartDate.ToUniversalTime(),
                 Status = EventStatus.Draft,
             };
 
@@ -40,104 +39,89 @@ namespace EventService.Business.Concretes
 
             await _eventRepository.AddAsync(entity, cancellationToken);
             await _eventRepository.SaveChangesAsync(cancellationToken);
+
+            return entity.Id;
         }
 
         public async Task UpdateEventAsync(UpdateEventDto updateEventDto, CancellationToken cancellationToken = default)
         {
-            var entity = await _eventRepository.GetByIdAsync(updateEventDto.Id, null, cancellationToken);
+            var entity = await FindAsync(updateEventDto.Id, cancellationToken);
 
-            if (entity == null)
-            {
-                throw NotFoundException.ForEvent(updateEventDto.Id);
-            }
+            // A showtime takes its name, hall and time slot from the schedule. Changing them
+            // here would skip the check that keeps two movies out of the same hall.
+            if (entity.MovieId is not null)
+                throw new BusinessValidationException(
+                    "Film seansları buradan değiştirilemez; seansı iptal edip yeniden oluşturun.");
 
             entity.Name = updateEventDto.Name;
             entity.Venue = updateEventDto.Venue;
-            entity.StartDate = updateEventDto.StartDate;
+            entity.StartDate = updateEventDto.StartDate.ToUniversalTime();
             entity.Status = updateEventDto.Status;
 
-            _eventRepository.Update(entity, cancellationToken);
+            _eventRepository.Update(entity);
             await _eventRepository.SaveChangesAsync(cancellationToken);
         }
-    
-        public async Task<GetByIdEventDto> GetEventByIdAsync(Guid eventId, CancellationToken cancellationToken = default)
+
+        public async Task<GetByIdEventDto> GetEventByIdAsync(Guid eventId, bool includeUnpublished, CancellationToken cancellationToken = default)
         {
-            var entity = await _eventRepository.GetByIdAsync(eventId, null, cancellationToken);
+            var entity = await FindAsync(eventId, cancellationToken);
 
-            if (entity == null)
-            {
-                throw NotFoundException.ForEvent(eventId);
-            }
+            if (!includeUnpublished && entity.Status != EventStatus.Published)
+                throw EventNotFound();
 
-            return new GetByIdEventDto
-            {
-                Name = entity.Name,
-                Venue = entity.Venue,
-                StartDate = entity.StartDate,
-                Status = entity.Status,
-                CreatedAt = entity.CreatedAt,
-                UpdatedAt = entity.UpdatedAt
-            };
+            return entity.ToDetailDto();
         }
 
-        public async Task<ICollection<ListEventDto>> GetAllEventsAsync(CancellationToken cancellationToken = default)
+        public async Task<ICollection<ListEventDto>> GetAllEventsAsync(bool includeUnpublished, CancellationToken cancellationToken = default)
         {
-            var entities = await _eventRepository.GetAllAsync(null, cancellationToken);
+            var entities = await _eventRepository.GetAllAsync(
+                includeUnpublished ? null : x => x.Status == EventStatus.Published,
+                cancellationToken);
 
-            return entities.Select(entity => new ListEventDto
-            {
-                Id = entity.Id,
-                Name = entity.Name,
-                Venue = entity.Venue,
-                StartDate = entity.StartDate,
-                Status = entity.Status,
-                CreatedAt = entity.CreatedAt,
-                UpdatedAt = entity.UpdatedAt
-            }).ToList();
+            return entities
+                .OrderBy(entity => entity.StartDate)
+                .Select(entity => entity.ToListDto())
+                .ToList();
         }
 
-        public async Task <ICollection<ListTicketDto>> ListTicketsByEvent(Guid eventId, CancellationToken cancellationToken = default)
+        public async Task<ICollection<ListTicketDto>> ListTicketsByEventAsync(Guid eventId, CancellationToken cancellationToken = default)
         {
-            var eventEntity = await _eventRepository.GetByIdAsync(
-                eventId, null, cancellationToken);
-
-            if (eventEntity is null)
-                throw NotFoundException.ForEvent(eventId);
+            var eventEntity = await FindAsync(eventId, cancellationToken);
 
             if (eventEntity.Status != EventStatus.Published)
                 throw new BusinessValidationException(
-                    "Only tickets for published events can be listed.");
+                    "Yalnızca yayındaki etkinliklerin biletleri listelenebilir.");
 
             return await _eventRepository.ListTicketsAsync(
                 eventId, cancellationToken);
         }
 
-        public async Task<TicketForReservationDto> GetTicketForReservationAsync(Guid ticketId, CancellationToken cancellationToken = default)
+        public async Task<IReadOnlyList<TicketDetailsDto>> LookupTicketsAsync(
+            IReadOnlyCollection<Guid> ticketIds,
+            CancellationToken cancellationToken = default)
         {
-            var ticket = await _eventRepository.GetTicketForReservationAsync(
-                ticketId, DateTimeOffset.UtcNow, cancellationToken);
+            var requested = ticketIds.Distinct().ToArray();
+            var tickets = await _eventRepository.GetTicketDetailsAsync(
+                requested, DateTimeOffset.UtcNow, cancellationToken);
 
-            if (ticket is null)
-                throw new NotFoundException("Ticket or event not found.");
+            if (tickets.Count != requested.Length)
+                throw new NotFoundException("Koltuk veya etkinlik bulunamadı.");
 
-            if (!ticket.CanReserve)
-                throw new BusinessValidationException(
-                    "Event is not published or start time has passed.");
-
-            return ticket;
+            return tickets;
         }
 
         public async Task DeleteEventAsync(Guid eventId, CancellationToken cancellationToken = default)
         {
-            var entity = await _eventRepository.GetByIdAsync(eventId, null, cancellationToken);
+            var entity = await FindAsync(eventId, cancellationToken);
 
-            if (entity == null)
-            {
-                throw NotFoundException.ForEvent(eventId);
-            }
-
-            await _eventRepository.DeleteAsync(entity, cancellationToken);
+            _eventRepository.Remove(entity);
+            await _eventRepository.SaveChangesAsync(cancellationToken);
         }
 
+        private async Task<Event> FindAsync(Guid eventId, CancellationToken cancellationToken)
+            => await _eventRepository.GetByIdAsync(eventId, null, cancellationToken)
+                ?? throw EventNotFound();
+
+        private static NotFoundException EventNotFound() => new("Etkinlik bulunamadı.");
     }
 }

@@ -1,27 +1,23 @@
-using EventService.Api.Middleware;
+using EventService.Business;
 using EventService.Infrastructure;
+using EventService.Infrastructure.Persistence;
+using Ticketing.Shared.Auth;
+using Ticketing.Shared.Hosting;
+
+const string ServiceName = "EventService";
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddControllers();
-builder.Services.AddProblemDetails();
-builder.Services.AddHealthChecks();
-builder.Services.AddSwaggerGen();
+builder.AddServiceDefaults(ServiceName);
+builder.Services.AddTicketingAuthentication(builder.Configuration);
+builder.Services
+    .AddBusiness()
+    .AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI(options =>
-    {
-        options.SwaggerEndpoint("v1/swagger.json", "EventService v1");
-    });
-}
+app.UseServiceDefaults(ServiceName);
 
-app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.MapHealthChecks("/health");
-app.MapControllers();
+await app.MigrateDatabaseAsync<EventDbContext>();
 
 app.Run();

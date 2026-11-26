@@ -2,8 +2,14 @@
 AGENTS.md
 AGENTS.disabled.md
 .vscode/
+.vs/
+**/.vs/
 **/bin/
 **/obj/
+*.user
 /.env
 **/__pycache__/
-
+node_modules/
+Frontend/dist/
+TestResults/
+*.tsbuildinfo

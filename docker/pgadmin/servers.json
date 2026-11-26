@@ -7,10 +7,7 @@
       "Port": 5432,
       "MaintenanceDB": "eventdb",
       "Username": "eventapp",
-      "ConnectionParameters": {
-        "sslmode": "prefer",
-        "connect_timeout": 10
-      }
+      "ConnectionParameters": { "sslmode": "prefer", "connect_timeout": 10 }
     },
     "2": {
       "Name": "ReservationService",
@@ -19,10 +16,34 @@
       "Port": 5432,
       "MaintenanceDB": "reservationdb",
       "Username": "reservationapp",
-      "ConnectionParameters": {
-        "sslmode": "prefer",
-        "connect_timeout": 10
-      }
+      "ConnectionParameters": { "sslmode": "prefer", "connect_timeout": 10 }
+    },
+    "3": {
+      "Name": "IdentityService",
+      "Group": "Distributed Ticket System",
+      "Host": "identity-db",
+      "Port": 5432,
+      "MaintenanceDB": "identitydb",
+      "Username": "identityapp",
+      "ConnectionParameters": { "sslmode": "prefer", "connect_timeout": 10 }
+    },
+    "4": {
+      "Name": "OrderService",
+      "Group": "Distributed Ticket System",
+      "Host": "order-db",
+      "Port": 5432,
+      "MaintenanceDB": "orderdb",
+      "Username": "orderapp",
+      "ConnectionParameters": { "sslmode": "prefer", "connect_timeout": 10 }
+    },
+    "5": {
+      "Name": "PaymentService",
+      "Group": "Distributed Ticket System",
+      "Host": "payment-db",
+      "Port": 5432,
+      "MaintenanceDB": "paymentdb",
+      "Username": "paymentapp",
+      "ConnectionParameters": { "sslmode": "prefer", "connect_timeout": 10 }
     }
   }
 }

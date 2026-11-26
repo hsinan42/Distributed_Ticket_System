@@ -1,11 +1,6 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-
 namespace ReservationService.Domain.Entities
 {
-    public class BaseEntity
+    public abstract class BaseEntity
     {
         public Guid Id { get; private set; } = Guid.NewGuid();
         public bool IsDeleted { get; private set; } = false;
@@ -17,15 +12,9 @@ namespace ReservationService.Domain.Entities
             IsDeleted = true;
         }
 
-        public void CreateTimestamp()
-        {
-            CreatedAt = DateTimeOffset.UtcNow;
-        }
-
         public void UpdateTimestamp()
         {
             UpdatedAt = DateTimeOffset.UtcNow;
         }
-
     }
 }
