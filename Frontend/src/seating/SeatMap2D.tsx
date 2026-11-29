@@ -1,12 +1,27 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { Icon } from "../components/Icon";
 import { formatMoney } from "../lib/format";
+import { stateNames, typeNames } from "./labels";
 import type { SeatPickerProps } from "./types";
-
-const typeNames = { Standard: "Standart", Vip: "VIP", Accessible: "Engelli erişimine uygun" };
-const stateNames = { held: "başkası tutuyor", sold: "satıldı" };
 
 export function SeatMap2D({ hall, seats, taken, selected, disabled, onToggle }: SeatPickerProps) {
   const columns = hall.seatsPerRow + hall.aisleAfter.length;
+  const aisleColumns = new Set(hall.aisleAfter.map((after, index) => after + index));
+  const seatColumns = Array.from({ length: columns }, (_, index) => aisleColumns.has(index) ? "var(--aisle)" : "var(--seat)");
   const rows = [...new Set(seats.map((seat) => seat.row))];
+  const scroll = useRef<HTMLDivElement>(null);
+  const hintId = useId();
+  const [canScroll, setCanScroll] = useState(false);
+
+  useEffect(() => {
+    const element = scroll.current;
+    if (!element) return;
+    const measure = () => setCanScroll(element.scrollWidth > element.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [columns]);
 
   return (
     <div className="seatmap">
@@ -14,20 +29,23 @@ export function SeatMap2D({ hall, seats, taken, selected, disabled, onToggle }: 
         <svg viewBox="0 0 600 70" preserveAspectRatio="none">
           <path d="M10 55 Q300 -5 590 55" />
         </svg>
-        <span>PERDE</span>
+        <span>Sinema perdesi</span>
       </div>
 
-      <div className="seatmap__scroll">
+      {canScroll && <p className="seatmap__hint" id={hintId}>Tüm koltukları görmek için planı yana kaydırın.</p>}
+      <div className="seatmap__scroll" ref={scroll} tabIndex={canScroll ? 0 : undefined}
+        role={canScroll ? "region" : undefined} aria-label={canScroll ? "Kaydırılabilir koltuk planı" : undefined}
+        aria-describedby={canScroll ? hintId : undefined}>
         <div
           className="seatmap__grid"
           role="group"
           aria-label={`${hall.name} koltuk planı`}
-          style={{ gridTemplateColumns: `1.5rem repeat(${columns}, var(--seat)) 1.5rem` }}
+          style={{ gridTemplateColumns: `1.25rem ${seatColumns.join(" ")} 1.25rem` }}
         >
           {rows.map((row, index) => (
             <div key={row} style={{ display: "contents" }}>
-              <span className="seatmap__row" style={{ gridRow: index + 1, gridColumn: 1 }}>{row}</span>
-              <span className="seatmap__row" style={{ gridRow: index + 1, gridColumn: columns + 2 }}>{row}</span>
+              <span className="seatmap__row" aria-hidden="true" style={{ gridRow: index + 1, gridColumn: 1 }}>{row}</span>
+              <span className="seatmap__row" aria-hidden="true" style={{ gridRow: index + 1, gridColumn: columns + 2 }}>{row}</span>
             </div>
           ))}
           {seats.map((seat) => {
@@ -49,7 +67,7 @@ export function SeatMap2D({ hall, seats, taken, selected, disabled, onToggle }: 
                 title={label}
                 onClick={() => onToggle(seat)}
               >
-                {seat.label.split("-")[1]}
+                {seat.type === "Accessible" ? <Icon name="accessible" /> : seat.label.split("-")[1]}
               </button>
             );
           })}
@@ -57,12 +75,12 @@ export function SeatMap2D({ hall, seats, taken, selected, disabled, onToggle }: 
       </div>
 
       <ul className="legend">
-        <li><i className="seat" data-status="available" data-type="Standard" />Boş</li>
-        <li><i className="seat" data-status="available" data-type="Vip" />VIP</li>
-        <li><i className="seat" data-status="available" data-type="Accessible" />Erişilebilir</li>
+        <li><i className="seat" data-status="available" data-type="Standard" />Standart</li>
         <li><i className="seat" data-status="selected" />Seçiminiz</li>
         <li><i className="seat" data-status="held" />Tutuluyor</li>
         <li><i className="seat" data-status="sold" />Satıldı</li>
+        <li><i className="seat" data-status="available" data-type="Vip" />VIP</li>
+        <li><i className="seat" data-status="available" data-type="Accessible"><Icon name="accessible" /></i>Erişilebilir</li>
       </ul>
     </div>
   );

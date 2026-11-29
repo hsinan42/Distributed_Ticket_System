@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import { useAuth } from "../auth/AuthContext";
+import { BookingSteps } from "../components/BookingSummary";
+import { Icon } from "../components/Icon";
 
 export function LoginPage() {
   const { user, login, register } = useAuth();
@@ -8,13 +10,17 @@ export function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
 
   // Only ever return to a page inside this app.
   const from = (location.state as { from?: string } | null)?.from;
-  if (user) return <Navigate to={from?.startsWith("/") ? from : "/"} replace />;
+  const returnTo = from && /^\/(?![\/\\])/.test(from) && from !== "/giris" ? from : "/";
+  const booking = returnTo.startsWith("/seans/");
+  if (user) return <Navigate to={returnTo} replace />;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     const email = String(form.get("email"));
     const password = String(form.get("password"));
@@ -32,10 +38,13 @@ export function LoginPage() {
 
   return (
     <div className="container auth">
-      <h1>{mode === "login" ? "Tekrar hoş geldin" : "Aramıza katıl"}</h1>
-      <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={mode === "login"} onClick={() => { setMode("login"); setError(undefined); }}>Giriş yap</button>
-        <button role="tab" aria-selected={mode === "register"} onClick={() => { setMode("register"); setError(undefined); }}>Kayıt ol</button>
+      {booking && <><Link to={returnTo} className="back"><Icon name="back" /> Koltuk seçimine dön</Link><BookingSteps current="Giriş" /></>}
+      {booking && <p className="notice auth__notice"><Icon name="ticket" /> Seçiminiz bu oturumda saklanır. Girişten sonra müsait koltuklarla devam edebilirsiniz.</p>}
+      <h1>{mode === "login" ? "Nocturne’e hoş geldiniz" : "Nocturne’e katılın"}</h1>
+      <p className="muted">{mode === "login" ? "Koltuk seçiminize devam edin ve biletlerinizi görüntüleyin." : "Biletlerinizi tek bir hesapta toplayın."}</p>
+      <div className="tabs" role="group" aria-label="Hesap işlemi">
+        <button type="button" aria-pressed={mode === "login"} disabled={busy} onClick={() => { setMode("login"); setError(undefined); setPasswordVisible(false); }}>Giriş yap</button>
+        <button type="button" aria-pressed={mode === "register"} disabled={busy} onClick={() => { setMode("register"); setError(undefined); setPasswordVisible(false); }}>Kayıt ol</button>
       </div>
       <form className="panel" onSubmit={submit}>
         {mode === "register" && (
@@ -48,21 +57,26 @@ export function LoginPage() {
           E-posta
           <input name="email" type="email" autoComplete="email" maxLength={200} required />
         </label>
-        <label className="field">
-          Şifre
-          <input
-            name="password"
-            type="password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            minLength={mode === "register" ? 8 : 1}
-            maxLength={100}
-            required
-          />
+        <div className="field">
+          <label htmlFor="auth-password">Şifre</label>
+          <div className="password">
+            <input
+              id="auth-password"
+              name="password"
+              type={passwordVisible ? "text" : "password"}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              minLength={mode === "register" ? 8 : 1}
+              maxLength={100}
+              required
+            />
+            <button type="button" onClick={() => setPasswordVisible(!passwordVisible)}>{passwordVisible ? "Gizle" : "Göster"}</button>
+          </div>
           {mode === "register" && <small className="muted">En az 8 karakter.</small>}
-        </label>
+        </div>
         {error && <p className="alert" role="alert">{error}</p>}
         <button className="button button--wide" disabled={busy}>
-          {busy ? "Lütfen bekleyin…" : mode === "login" ? "Giriş yap" : "Hesap oluştur"}
+          {busy ? "Lütfen bekleyin…" : mode === "login" ? booking ? "Giriş yap ve koltuklara dön" : "Giriş yap" : "Hesap oluştur"}
+          <Icon name="arrow" />
         </button>
       </form>
     </div>

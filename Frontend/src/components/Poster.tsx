@@ -1,5 +1,6 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { Movie } from "../api/types";
+import { CatalogArtwork, hasCatalogArtwork } from "./CatalogArtwork";
 
 function hash(text: string) {
   let value = 0;
@@ -8,11 +9,16 @@ function hash(text: string) {
 }
 
 /** Draws an abstract poster from the movie's two colors when it has no image. */
-export function Poster({ movie, showTitle = true }: { movie: Movie; showTitle?: boolean }) {
+export function Poster({ movie, showTitle = true, backdrop = false }: { movie: Movie; showTitle?: boolean; backdrop?: boolean }) {
   // Unique per instance: the same movie can be drawn twice on one page.
   const id = useId().replace(/:/g, "");
-  if (movie.posterUrl) {
-    return <img className="poster" src={movie.posterUrl} alt={`${movie.title} afişi`} />;
+  const [brokenUrl, setBrokenUrl] = useState<string>();
+  if (movie.posterUrl && movie.posterUrl !== brokenUrl) {
+    return <img className="poster" src={movie.posterUrl} alt={backdrop ? "" : `${movie.title} afişi`}
+      loading={backdrop ? "eager" : "lazy"} onError={() => setBrokenUrl(movie.posterUrl ?? undefined)} />;
+  }
+  if (hasCatalogArtwork(movie.title)) {
+    return <CatalogArtwork title={movie.title} backdrop={backdrop} />;
   }
 
   const seed = hash(movie.title);

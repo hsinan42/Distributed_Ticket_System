@@ -11,19 +11,20 @@ export function DayTabs({
   onSelect: (key: string) => void;
 }) {
   return (
-    <div className="days" role="tablist" aria-label="Gün seçimi">
+    <div className="days" role="group" aria-label="Gün seçimi">
       {days.map(({ key, sample }) => {
         const label = dayLabel(sample);
         return (
           <button
             key={key}
-            role="tab"
-            aria-selected={key === selected}
+            type="button"
+            aria-pressed={key === selected}
             className="days__item"
             onClick={() => onSelect(key)}
           >
-            <strong>{label.top}</strong>
-            <span>{label.bottom}</span>
+            <span>{label.top}</span>
+            <strong>{label.day}</strong>
+            <small>{label.month}</small>
           </button>
         );
       })}

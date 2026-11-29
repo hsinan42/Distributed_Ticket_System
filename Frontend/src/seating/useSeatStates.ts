@@ -11,11 +11,26 @@ const fallbackPollMs = 20_000;
 export function useSeatStates(eventId: string) {
   const [taken, setTaken] = useState<ReadonlyMap<string, TakenStatus>>(new Map());
   const [live, setLive] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<Error>();
 
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
-      const states = await api.seatStates(eventId, signal);
-      setTaken(new Map(states.map((x) => [x.ticketId, x.status as TakenStatus])));
+      try {
+        const states = await api.seatStates(eventId, signal);
+        if (signal?.aborted) return;
+        const unavailable = new Map<string, TakenStatus>();
+        for (const state of states) {
+          if (state.status !== "available") unavailable.set(state.ticketId, state.status);
+        }
+        setTaken(unavailable);
+        setReady(true);
+        setError(undefined);
+      } catch (cause) {
+        if (signal?.aborted) return;
+        setError(cause as Error);
+        throw cause;
+      }
     },
     [eventId],
   );
@@ -53,5 +68,5 @@ export function useSeatStates(eventId: string) {
     };
   }, [eventId, refresh]);
 
-  return { taken, live, refresh };
+  return { taken, live, ready, error, refresh };
 }

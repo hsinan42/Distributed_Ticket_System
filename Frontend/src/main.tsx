@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Link, Route, Routes } from "react-router";
 import { AuthProvider } from "./auth/AuthContext";
 import { Layout } from "./components/Layout";
 import { RequireAuth } from "./components/Status";
@@ -28,7 +28,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/siparis/:orderId" element={<RequireAuth><OrderPage /></RequireAuth>} />
             <Route path="/biletlerim" element={<RequireAuth><TicketsPage /></RequireAuth>} />
             <Route path="/yonetim" element={<RequireAuth role="admin"><AdminPage /></RequireAuth>} />
-            <Route path="*" element={<div className="state"><h1>Sayfa bulunamadı</h1></div>} />
+            <Route path="*" element={<div className="state"><h1>Sayfa bulunamadı</h1><Link to="/" className="button">Ana sayfa</Link></div>} />
           </Routes>
         </Layout>
       </AuthProvider>

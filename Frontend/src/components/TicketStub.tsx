@@ -1,40 +1,48 @@
+import { useState } from "react";
 import type { Order } from "../api/types";
 import { formatDate, formatMoney, formatTime } from "../lib/format";
-
-/** Decorative bars derived from the ticket code. Not a scannable barcode. */
-function Bars({ code }: { code: string }) {
-  let x = 0;
-  const bars = [...code.repeat(3)].map((char, index) => {
-    const width = 1 + ((char.charCodeAt(0) + index) % 3);
-    const bar = <rect key={index} x={x} width={width} height="40" />;
-    x += width + 2;
-    return bar;
-  });
-
-  return (
-    <svg className="bars" viewBox={`0 0 ${x} 40`} preserveAspectRatio="none" aria-hidden="true">
-      {bars}
-    </svg>
-  );
-}
+import { CatalogArtwork, hasCatalogArtwork } from "./CatalogArtwork";
+import { Icon } from "./Icon";
 
 export function TicketStub({ order }: { order: Order }) {
+  const [copyMessage, setCopyMessage] = useState("");
+  const code = order.ticketCode;
+  const hasArtwork = hasCatalogArtwork(order.title);
+
+  async function copyCode() {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopyMessage("Bilet kodu kopyalandı.");
+    } catch {
+      setCopyMessage("Bilet kodunu seçip kopyalayabilirsiniz.");
+    }
+  }
+
   return (
     <article className="ticket">
       <div className="ticket__main">
-        <span className="eyebrow">Perde Sineması</span>
-        <h3>{order.title}</h3>
+        <div className="ticket__heading">
+          {hasArtwork && <CatalogArtwork title={order.title} />}
+          <div><span className="eyebrow">Nocturne · {order.venue}</span><h3>{order.title}</h3></div>
+        </div>
         <dl>
-          <div><dt>Tarih</dt><dd>{formatDate(order.startsAt)}</dd></div>
-          <div><dt>Saat</dt><dd>{formatTime(order.startsAt)}</dd></div>
+          <div><dt>Tarih ve saat</dt><dd>{formatDate(order.startsAt)} · {formatTime(order.startsAt)}</dd></div>
           <div><dt>Salon</dt><dd>{order.venue}</dd></div>
-          <div><dt>Koltuk</dt><dd>{order.items.map((item) => item.seatLabel).join(", ")}</dd></div>
         </dl>
       </div>
-      <div className="ticket__side">
-        <strong>{formatMoney(order.totalAmount)}</strong>
-        <Bars code={order.ticketCode ?? order.id} />
-        <code>{order.ticketCode}</code>
+      <div className="ticket__stub">
+        <dl className="ticket__seats">
+          <div><dt>Ayrılan koltuklar</dt><dd>{order.items.map((item) => item.seatLabel).join(", ")}</dd></div>
+          <div><dt>Tutar</dt><dd>{formatMoney(order.totalAmount)}</dd></div>
+        </dl>
+        {code && (
+          <div className="ticket__code">
+            <div><span className="eyebrow">Bilet kodu</span><code>{code}</code></div>
+            <button type="button" className="icon-button" aria-label="Bilet kodunu kopyala" onClick={copyCode}><Icon name="copy" /></button>
+            <p className="muted" role="status">{copyMessage || "Gişede bu kodu gösterin."}</p>
+          </div>
+        )}
       </div>
     </article>
   );

@@ -6,6 +6,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    // The 3D hall is one large chunk (mostly three.js). It is loaded only when the visitor
+    // opens it, so the default size warning does not apply.
+    build: { chunkSizeWarningLimit: 1100 },
     server: {
       port: 5173,
       // During development the API is served by the Docker gateway.

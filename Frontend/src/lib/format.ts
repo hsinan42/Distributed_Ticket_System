@@ -13,14 +13,19 @@ export const formatTime = (iso: string) => clock.format(new Date(iso));
 export const formatDate = (iso: string) => longDate.format(new Date(iso));
 export const dayKey = (value: string | Date) => dayKeyFormat.format(new Date(value));
 
-export function dayLabel(iso: string): { top: string; bottom: string } {
+export function dayLabel(iso: string): { top: string; day: string; month: string } {
   const date = new Date(iso);
   const key = dayKey(date);
   const today = dayKey(new Date());
   const tomorrow = dayKey(new Date(Date.now() + 86_400_000));
 
   const top = key === today ? "Bugün" : key === tomorrow ? "Yarın" : weekday.format(date);
-  return { top, bottom: dayMonth.format(date) };
+  const parts = dayMonth.formatToParts(date);
+  return {
+    top,
+    day: parts.find((part) => part.type === "day")?.value ?? "",
+    month: parts.find((part) => part.type === "month")?.value ?? "",
+  };
 }
 
 export function formatDuration(minutes: number) {

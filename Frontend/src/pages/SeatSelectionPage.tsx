@@ -3,11 +3,13 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "../api/client";
 import type { Hold, Seat } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
-import { Poster } from "../components/Poster";
+import { BookingMovie } from "../components/BookingSummary";
+import { Icon } from "../components/Icon";
 import { ErrorState, Loading } from "../components/Status";
 import { formatDate, formatMoney, formatTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { SeatMap2D } from "../seating/SeatMap2D";
+import { formatCountdown, useCountdown } from "../lib/useCountdown";
+import { SeatPicker } from "../seating/SeatPicker";
 import { useSeatStates } from "../seating/useSeatStates";
 
 const maxSeats = 6;
@@ -25,15 +27,24 @@ function readDraft(eventId: string): string[] {
 
 export function SeatSelectionPage() {
   const { showtimeId = "" } = useParams();
+  return <SeatSelection key={showtimeId} showtimeId={showtimeId} />;
+}
+
+function SeatSelection({ showtimeId }: { showtimeId: string }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const showtime = useAsync((signal) => api.showtime(showtimeId, signal), [showtimeId]);
-  const { taken, live, refresh } = useSeatStates(showtimeId);
+  const { taken, live, ready, error: availabilityError, refresh } = useSeatStates(showtimeId);
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(readDraft(showtimeId)));
   const [activeHold, setActiveHold] = useState<Hold | null>(null);
+  const [checkedUser, setCheckedUser] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const userId = user?.id;
+  const checkingHold = Boolean(userId && checkedUser !== userId);
+  const currentHold = activeHold?.userId === userId ? activeHold : null;
+  const remaining = useCountdown(currentHold && !currentHold.orderId ? currentHold.expiresAt : undefined);
 
   useEffect(() => {
     try {
@@ -45,25 +56,38 @@ export function SeatSelectionPage() {
 
   useEffect(() => {
     setActiveHold(null);
-    if (!user) return;
+    setCheckedUser(undefined);
+    if (!userId) return;
 
     const controller = new AbortController();
-    api.activeHold(showtimeId, controller.signal).then(setActiveHold, () => {});
+    api.activeHold(showtimeId, controller.signal)
+      .then((hold) => { if (!controller.signal.aborted) setActiveHold(hold); }, () => {})
+      .finally(() => { if (!controller.signal.aborted) setCheckedUser(userId); });
     return () => controller.abort();
-  }, [showtimeId, user]);
+  }, [showtimeId, userId]);
+
+  useEffect(() => {
+    if (!currentHold || currentHold.orderId || remaining > 0) return;
+    setActiveHold(null);
+    setMessage("Ayırma süreniz doldu. Koltukları yeniden seçebilirsiniz.");
+    refresh().catch(() => {});
+  }, [currentHold, remaining, refresh]);
 
   // Someone else was faster: drop those seats from the selection and say so.
   useEffect(() => {
     const lost = [...selected].filter((id) => taken.has(id));
-    if (lost.length === 0 || busy || activeHold) return;
+    if (lost.length === 0 || busy || currentHold || checkingHold) return;
 
     setSelected((current) => new Set([...current].filter((id) => !taken.has(id))));
     setMessage("Seçtiğiniz koltuklardan biri az önce başkası tarafından tutuldu.");
-  }, [taken, selected, busy, activeHold]);
+  }, [taken, selected, busy, currentHold, checkingHold]);
+
+  const ownSeats = useMemo(() => new Set(currentHold?.items.map((item) => item.ticketId)), [currentHold]);
+  const selectedSeats = currentHold ? ownSeats : selected;
 
   const chosen = useMemo(
-    () => showtime.data?.seats.filter((seat) => selected.has(seat.ticketId)) ?? [],
-    [showtime.data, selected],
+    () => showtime.data?.seats.filter((seat) => selectedSeats.has(seat.ticketId)) ?? [],
+    [showtime.data, selectedSeats],
   );
 
   if (showtime.loading) return <Loading label="Salon hazırlanıyor…" />;
@@ -71,6 +95,7 @@ export function SeatSelectionPage() {
 
   const { movie, hall, seats, startsAt, canReserve } = showtime.data;
   const total = chosen.reduce((sum, seat) => sum + seat.price, 0);
+  const available = seats.filter((seat) => !taken.has(seat.ticketId)).length;
 
   function toggle(seat: Seat) {
     setMessage(undefined);
@@ -86,6 +111,7 @@ export function SeatSelectionPage() {
   }
 
   async function reserve() {
+    if (busy || !ready || checkingHold || currentHold || !canReserve || chosen.length === 0) return;
     if (!user) {
       navigate("/giris", { state: { from: `/seans/${showtimeId}` } });
       return;
@@ -96,7 +122,7 @@ export function SeatSelectionPage() {
     try {
       const hold = await api.createHold(chosen.map((seat) => seat.ticketId));
       setSelected(new Set());
-      sessionStorage.removeItem(draftKey(showtimeId));
+      try { sessionStorage.removeItem(draftKey(showtimeId)); } catch { /* Storage is optional. */ }
       navigate(`/odeme/${hold.holdId}`);
     } catch (error) {
       setMessage((error as Error).message);
@@ -110,10 +136,10 @@ export function SeatSelectionPage() {
   }
 
   async function release() {
-    if (!activeHold) return;
+    if (!currentHold || currentHold.orderId || busy) return;
     setBusy(true);
     try {
-      await api.cancelHold(activeHold.holdId);
+      await api.cancelHold(currentHold.holdId);
       setActiveHold(null);
       setMessage(undefined);
       await refresh();
@@ -125,75 +151,82 @@ export function SeatSelectionPage() {
   }
 
   // The user's own held seats are highlighted instead of looking taken.
-  const ownSeats = new Set(activeHold?.items.map((item) => item.ticketId));
   const unavailable = new Map([...taken].filter(([id]) => !ownSeats.has(id)));
 
   return (
-    <div className="container booking">
+    <div className="container booking booking--seats">
       <section>
+        <Link to={`/film/${movie.id}`} className="back"><Icon name="back" /> Filme ve seanslara dön</Link>
         <div className="booking__head">
           <div>
-            <Link to={`/film/${movie.id}`} className="back">← {movie.title}</Link>
-            <h1>Koltuğunu seç</h1>
-            <p className="muted">{formatDate(startsAt)} · {formatTime(startsAt)} · {hall.name} ({hall.format})</p>
+            <div className="booking__badges">
+              <span className="live" data-live={live} role="status">{live ? "Canlı bağlantı" : "Bağlanıyor"}</span>
+              <span className="badge badge--format">{hall.format}</span>
+            </div>
+            <h1>{movie.title}</h1>
+            <p className="booking__details"><Icon name="film" />{hall.name}<span aria-hidden="true">·</span><Icon name="clock" />{formatDate(startsAt)} · {formatTime(startsAt)}</p>
           </div>
-          <span className="live" data-live={live}>{live ? "Canlı" : "Bağlanıyor"}</span>
+          {canReserve && <p className="availability"><span>Kalan koltuk</span><strong>{ready ? `${available} / ${seats.length}` : "—"}</strong></p>}
         </div>
 
-        <SeatMap2D
+        <SeatPicker
+          movie={movie}
           hall={hall}
           seats={seats}
           taken={unavailable}
-          selected={activeHold ? ownSeats : selected}
-          disabled={!canReserve || busy || activeHold !== null}
+          selected={selectedSeats}
+          disabled={!canReserve || !ready || busy || checkingHold || currentHold !== null}
           onToggle={toggle}
         />
+        {availabilityError && (
+          <div className="notice inline-status" role="status">
+            <span>Koltuk durumları güncellenemedi.</span>
+            <button type="button" className="button button--ghost button--small" onClick={() => refresh().catch(() => {})}>Tekrar dene</button>
+          </div>
+        )}
       </section>
 
-      <aside className="summary">
-        <div className="summary__movie">
-          <Poster movie={movie} showTitle={false} />
-          <div>
-            <h2>{movie.title}</h2>
-            <p className="muted">{formatTime(startsAt)} · {hall.name}</p>
-          </div>
-        </div>
-
-        {activeHold ? (
-          <div className="notice">
-            <p>Bu seans için bekleyen bir koltuk seçiminiz var.</p>
-            <Link to={`/odeme/${activeHold.holdId}`} className="button button--wide">Ödemeye devam et</Link>
-            {!activeHold.orderId && (
-              <button className="button button--ghost button--wide" onClick={release} disabled={busy}>Koltukları bırak</button>
-            )}
-          </div>
+      <aside className="summary" aria-label="Koltuk seçimi özeti">
+        <BookingMovie movie={movie} hallName={hall.name} hallFormat={hall.format} startsAt={startsAt} />
+        {chosen.length === 0 ? (
+          <p className="muted">Plandan en fazla {maxSeats} koltuk seçin.</p>
         ) : (
-          <>
-            {chosen.length === 0 ? (
-              <p className="muted">Plandan en fazla {maxSeats} koltuk seçin.</p>
-            ) : (
-              <ul className="lines">
-                {chosen.map((seat) => (
-                  <li key={seat.ticketId}>
-                    <button className="lines__remove" onClick={() => toggle(seat)} aria-label={`${seat.label} koltuğunu çıkar`}>×</button>
-                    <span>Koltuk {seat.label}{seat.type === "Vip" && <em className="badge badge--vip">VIP</em>}</span>
-                    <strong>{formatMoney(seat.price)}</strong>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="total">
-              <span>Toplam</span>
-              <strong>{formatMoney(total)}</strong>
-            </div>
-            <button className="button button--wide" disabled={chosen.length === 0 || busy || !canReserve} onClick={reserve}>
-              {busy ? "Ayrılıyor…" : user ? "Koltukları ayır" : "Giriş yap ve devam et"}
-            </button>
-          </>
+          <ul className="lines">
+            {chosen.map((seat) => (
+              <li key={seat.ticketId}>
+                {!currentHold && <button type="button" className="lines__remove" disabled={busy}
+                  onClick={() => toggle(seat)} aria-label={`${seat.label} koltuğunu çıkar`}><Icon name="close" /></button>}
+                <span>Koltuk {seat.label}{seat.type === "Vip" && <em className="badge badge--vip">VIP</em>}</span>
+                <strong>{formatMoney(seat.price)}</strong>
+              </li>
+            ))}
+          </ul>
         )}
 
         {!canReserve && <p className="alert" role="alert">Bu seans artık satışa kapalı.</p>}
         {message && <p className="alert" role="alert">{message}</p>}
+        {currentHold && !currentHold.orderId && (
+          <p className="notice inline-status"><span>Sizin için ayrıldı</span>
+            <button type="button" className="button button--ghost button--small" onClick={release} disabled={busy}>Koltukları bırak</button>
+          </p>
+        )}
+        <div className="summary__action">
+          {currentHold && !currentHold.orderId && <p className="timer timer--compact" data-urgent={remaining < 60}><Icon name="clock" /> Kalan ayırma süresi <strong>{formatCountdown(remaining)}</strong></p>}
+          <div className="total" aria-live="polite">
+            <span>{chosen.length > 0 ? `${chosen.length} koltuk · ${chosen.map((seat) => seat.label).join(", ")}` : "Koltuk seçin"}</span>
+            <strong>{formatMoney(total)}</strong>
+          </div>
+          {currentHold ? (
+            <Link to={currentHold.orderId ? `/siparis/${currentHold.orderId}` : `/odeme/${currentHold.holdId}`} className="button button--warm button--wide">
+              {currentHold.orderId ? "Siparişi görüntüle" : "Ödemeye devam et"}<Icon name="arrow" />
+            </Link>
+          ) : (
+            <button type="button" className="button button--warm button--wide"
+              disabled={chosen.length === 0 || busy || checkingHold || !ready || !canReserve} onClick={reserve}>
+              {busy ? "Ayrılıyor…" : user ? "Koltukları ayır ve devam et" : "Giriş yap ve devam et"}<Icon name="arrow" />
+            </button>
+          )}
+        </div>
       </aside>
     </div>
   );
